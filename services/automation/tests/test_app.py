@@ -50,6 +50,12 @@ def test_health_endpoint():
     assert response.json()["service"] == "automation"
 
 
+def test_execute_rejects_request_body_over_one_mib():
+    response = client.post("/execute", headers={"x-service-token": TOKEN},
+        content=b"x" * (1024 * 1024 + 1))
+    assert response.status_code == 413
+
+
 def test_execute_rejects_invalid_service_token():
     response = client.post("/execute", headers={"x-service-token": "wrong"},
         json={"execution_id": "e1", "integration_id": "i1", "kind": "generic"})
