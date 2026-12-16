@@ -4,7 +4,7 @@ const bcrypt = require('bcryptjs');
 const { pool } = require('./db');
 
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-const signToken = user => jwt.sign({ sub: user.id, role: user.role, email: user.email }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '12h', algorithm: 'HS256' });
+const signToken = user => jwt.sign({ sub: user.id, email: user.email }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '12h', algorithm: 'HS256' });
 
 async function authenticate(req, res, next) {
   try {
