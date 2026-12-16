@@ -129,6 +129,24 @@ test('JWT authentication rejects deleted users', async () => {
   assert.equal(res.statusCode, 401);
 });
 
+test('authentication forwards database failures instead of misreporting them as bad credentials', async () => {
+  process.env.JWT_SECRET = 'test-only-secret-that-is-long-enough';
+  const token = signToken({ id: '00000000-0000-4000-8000-000000000004', role: 'admin', email: 'db-error@example.com' });
+  const req = { get: name => name === 'authorization' ? 'Bearer ' + token : undefined };
+  const res = { status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; return this; } };
+  const failure = new Error('database unavailable');
+  const originalQuery = pool.query;
+  pool.query = async () => { throw failure; };
+  let forwarded;
+  try {
+    await authenticate(req, res, error => { forwarded = error; });
+  } finally {
+    pool.query = originalQuery;
+  }
+  assert.equal(forwarded, failure);
+  assert.equal(res.statusCode, undefined);
+});
+
 test('production startup rejects weak placeholder secrets before connecting to services', () => {
   const { spawnSync } = require('node:child_process');
   const result = spawnSync(process.execPath, ['src/server.js'], {
