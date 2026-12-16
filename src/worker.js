@@ -38,31 +38,45 @@ async function dispatchOutbox() {
 }
 
 async function reconcileExecutions() {
-  const result = await pool.query(`SELECT e.id,e.integration_id,i.kind,i.config_encrypted,e.payload
-    FROM executions e JOIN integrations i ON i.id=e.integration_id
-    WHERE e.status IN ('queued','retrying')
-      OR (e.status='running' AND e.updated_at < NOW() - INTERVAL '5 minutes')
-    ORDER BY e.created_at LIMIT 25`);
-  for (const row of result.rows) {
-    const existingJob = await automationQueue.getJob(row.id);
-    if (existingJob) {
-      const state = await existingJob.getState();
-      if (state === 'completed' || state === 'failed') await existingJob.remove();
-      else continue;
+  let cursor = null;
+  while (true) {
+    const result = cursor
+      ? await pool.query(`SELECT e.id,e.integration_id,i.kind,i.config_encrypted,e.payload,e.created_at
+          FROM executions e JOIN integrations i ON i.id=e.integration_id
+          WHERE (e.status IN ('queued','retrying')
+            OR (e.status='running' AND e.updated_at < NOW() - INTERVAL '5 minutes'))
+            AND (e.created_at,e.id) > ($1::timestamptz,$2::uuid)
+          ORDER BY e.created_at,e.id LIMIT 25`, cursor)
+      : await pool.query(`SELECT e.id,e.integration_id,i.kind,i.config_encrypted,e.payload,e.created_at
+          FROM executions e JOIN integrations i ON i.id=e.integration_id
+          WHERE e.status IN ('queued','retrying')
+            OR (e.status='running' AND e.updated_at < NOW() - INTERVAL '5 minutes')
+          ORDER BY e.created_at,e.id LIMIT 25`);
+    if (!result.rowCount) break;
+    const last = result.rows[result.rows.length - 1];
+    cursor = [last.created_at, last.id];
+
+    for (const row of result.rows) {
+      const existingJob = await automationQueue.getJob(row.id);
+      if (existingJob) {
+        const state = await existingJob.getState();
+        if (state === 'completed' || state === 'failed') await existingJob.remove();
+        else continue;
+      }
+      await automationQueue.add('execute', {
+        executionId: row.id,
+        integrationId: row.integration_id,
+        kind: row.kind,
+        payload: row.payload || {},
+        configEncrypted: row.config_encrypted || null
+      }, {
+        jobId: row.id,
+        attempts: 4,
+        backoff: { type: 'exponential', delay: 2000 },
+        removeOnComplete: 500,
+        removeOnFail: 1000
+      });
     }
-    await automationQueue.add('execute', {
-      executionId: row.id,
-      integrationId: row.integration_id,
-      kind: row.kind,
-      payload: row.payload || {},
-      configEncrypted: row.config_encrypted || null
-    }, {
-      jobId: row.id,
-      attempts: 4,
-      backoff: { type: 'exponential', delay: 2000 },
-      removeOnComplete: 500,
-      removeOnFail: 1000
-    });
   }
 }
 
