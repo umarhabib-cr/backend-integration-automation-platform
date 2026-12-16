@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { requireScope, allow } = require('../src/auth');
+const { requireScope, allow, authenticate, signToken } = require('../src/auth');
 
 function invoke(middleware, user) {
   const req = { user };
@@ -39,4 +39,18 @@ test('write operations reject API keys without write access', () => {
 test('JWT-authenticated operators are governed by role, not API key scopes', () => {
   const result = invoke(allow('admin', 'operator'), { authType: 'jwt', role: 'operator' });
   assert.equal(result.nextCalled, true);
+});
+
+
+test('Bearer JWT authentication strips the authorization scheme', async () => {
+  process.env.JWT_SECRET = 'test-only-secret-that-is-long-enough';
+  const token = signToken({ id: '00000000-0000-4000-8000-000000000001', role: 'operator', email: 'test@example.com' });
+  const req = { get: name => name === 'authorization' ? \`Bearer \${token}\` : undefined };
+  let statusCode = 200;
+  let nextCalled = false;
+  const res = { status(code) { statusCode = code; return this; }, json() { return this; } };
+  await authenticate(req, res, () => { nextCalled = true; });
+  assert.equal(statusCode, 200);
+  assert.equal(nextCalled, true);
+  assert.equal(req.user.role, 'operator');
 });
