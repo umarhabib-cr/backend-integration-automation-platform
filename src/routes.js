@@ -6,6 +6,7 @@ const { hash, signToken, authenticate, allow, requireScope, bcrypt } = require('
 const { encryptJson } = require('./secrets');
 
 const router = express.Router();
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('invalid-login-placeholder', 12);
 const id = () => crypto.randomUUID();
 const passwordSchema = z.string().min(10).max(72).refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must not exceed bcrypt\'s 72-byte limit');
 const loginPasswordSchema = z.string().min(1).max(72).refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must not exceed bcrypt\'s 72-byte limit');
@@ -51,8 +52,10 @@ router.post('/auth/login', async (req, res, next) => {
   try {
     const input = loginSchema.parse(req.body);
     const result = await pool.query('SELECT * FROM users WHERE email=$1', [input.email.toLowerCase()]);
-    if (!result.rowCount || !(await bcrypt.compare(input.password, result.rows[0].password_hash))) return res.status(401).json({ error: 'Invalid email or password' });
     const user = result.rows[0];
+    const passwordHash = user?.password_hash || DUMMY_PASSWORD_HASH;
+    const passwordValid = await bcrypt.compare(input.password, passwordHash);
+    if (!user || !passwordValid) return res.status(401).json({ error: 'Invalid email or password' });
     res.json({ token: signToken(user), user: { id: user.id, email: user.email, role: user.role } });
   } catch (e) { next(e); }
 });
