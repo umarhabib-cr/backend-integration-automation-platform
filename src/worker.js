@@ -3,12 +3,13 @@ const { Worker } = require('bullmq');
 const mongoose = require('mongoose');
 const { connection, automationQueue } = require('./queue');
 const { pool, initDb } = require('./db');
+const { decryptJson } = require('./secrets');
 
 async function dispatchOutbox() {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const pending = await client.query(`SELECT o.id,o.execution_id,e.integration_id,i.kind,e.payload
+    const pending = await client.query(`SELECT o.id,o.execution_id,e.integration_id,i.kind,i.config_encrypted,e.payload
       FROM execution_outbox o JOIN executions e ON e.id=o.execution_id
       JOIN integrations i ON i.id=e.integration_id
       WHERE o.published_at IS NULL ORDER BY o.id LIMIT 25
@@ -17,7 +18,7 @@ async function dispatchOutbox() {
       try {
         await automationQueue.add('execute', {
           executionId: row.execution_id, integrationId: row.integration_id,
-          kind: row.kind, payload: row.payload || {}
+          kind: row.kind, payload: row.payload || {}, configEncrypted: row.config_encrypted || null
         }, {
           jobId: row.execution_id, attempts: 4,
           backoff: { type: 'exponential', delay: 2000 },
@@ -43,7 +44,7 @@ let shuttingDown = false;
 async function start() {
   await initDb();
   worker = new Worker('automation-executions', async job => {
-    const { executionId, integrationId, kind, payload } = job.data;
+    const { executionId, integrationId, kind, payload, configEncrypted } = job.data;
     const current = await pool.query('SELECT status FROM executions WHERE id=$1', [executionId]);
     if (!current.rowCount || current.rows[0].status === 'succeeded') return { skipped: true, reason: 'already completed or removed' };
     await pool.query("UPDATE executions SET status='running',attempts=$2,updated_at=NOW() WHERE id=$1", [executionId, job.attemptsMade + 1]);
@@ -51,7 +52,7 @@ async function start() {
       const response = await fetch(`${process.env.AUTOMATION_SERVICE_URL}/execute`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-service-token': process.env.AUTOMATION_SERVICE_TOKEN },
-        body: JSON.stringify({ execution_id: executionId, integration_id: integrationId, kind, payload })
+        body: JSON.stringify({ execution_id: executionId, integration_id: integrationId, kind, payload, config: configEncrypted ? decryptJson(configEncrypted) : null })
       });
       if (!response.ok) throw new Error(`Automation service returned HTTP ${response.status}`);
       const result = await response.json();
