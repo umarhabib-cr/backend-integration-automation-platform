@@ -80,6 +80,22 @@ router.get('/integrations', authenticate, requireScope('read'), async (req, res)
   res.json({ integrations: result.rows });
 });
 
+router.patch('/integrations/:id', authenticate, allow('admin','operator'), async (req, res, next) => {
+  try {
+    const input = z.object({ enabled: z.boolean() }).strict().parse(req.body);
+    const result = await pool.query(
+      'UPDATE integrations SET enabled=$1 WHERE id=$2 AND owner_id=$3 RETURNING id,name,kind,enabled,created_at',
+      [input.enabled, req.params.id, req.user.sub || req.user.id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Integration not found' });
+    await pool.query(
+      'INSERT INTO audit_logs(user_id,action,resource) VALUES($1,$2,$3)',
+      [req.user.sub || req.user.id, input.enabled ? 'integration.enabled' : 'integration.disabled', result.rows[0].id]
+    );
+    res.json({ integration: result.rows[0] });
+  } catch (error) { next(error); }
+});
+
 router.post('/integrations', authenticate, allow('admin','operator'), async (req, res, next) => {
   try {
     const input = integrationSchema.parse(req.body);
@@ -111,6 +127,11 @@ async function enqueue(integration, body, eventId, res) {
     }
     await client.query('INSERT INTO execution_outbox(execution_id) VALUES($1)', [executionId]);
     await client.query('COMMIT');
+    await Payload.updateOne(
+      { integrationId: integration.id, eventId },
+      { $setOnInsert: { kind: integration.kind, body } },
+      { upsert: true }
+    ).catch(error => console.error('MongoDB payload snapshot failed:', error.message));
     return res.status(202).json({ executionId, status: 'queued' });
   } catch (error) {
     await client.query('ROLLBACK');
