@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 if [[ ! -f .env ]]; then
   echo "Missing .env. Copy .env.example and configure the installation first." >&2
