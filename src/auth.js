@@ -4,7 +4,7 @@ const bcrypt = require('bcryptjs');
 const { pool } = require('./db');
 
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-const signToken = user => jwt.sign({ sub: user.id, role: user.role, email: user.email }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '12h' });
+const signToken = user => jwt.sign({ sub: user.id, role: user.role, email: user.email }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '12h', algorithm: 'HS256' });
 
 async function authenticate(req, res, next) {
   try {
@@ -17,7 +17,7 @@ async function authenticate(req, res, next) {
     }
     const token = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
     if (!token) return res.status(401).json({ error: 'Authentication required' });
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    req.user = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     req.user.authType = 'jwt';
     next();
   } catch { res.status(401).json({ error: 'Invalid or expired credentials' }); }
