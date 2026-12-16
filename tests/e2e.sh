@@ -26,6 +26,8 @@ viewer_write_status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL
 test "$viewer_write_status" = "403"
 role_status=$(curl -sS -o /tmp/role-response.json -w '%{http_code}' -X PATCH "$BASE_URL/api/users/$operator_id/role" -H "authorization: Bearer $token" -H 'content-type: application/json' -d '{"role":"operator"}')
 test "$role_status" = "200"
+users_response=$(curl -fsS -H "authorization: Bearer $token" "$BASE_URL/api/users")
+jq -e --arg id "$operator_id" 'any(.users[]; .id == $id and .role == "operator")' <<<"$users_response" >/dev/null
 operator_login=$(curl -fsS -H 'content-type: application/json' -d "$operator_payload" "$BASE_URL/api/auth/login")
 operator_token=$(jq -r '.token // empty' <<<"$operator_login")
 test -n "$operator_token"
