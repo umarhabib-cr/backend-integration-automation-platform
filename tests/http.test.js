@@ -27,6 +27,6 @@ test('rejects an oversized response from its content-length header', async () =>
     headers: { get: name => name === 'content-length' ? '9' : null },
     body: { cancel: async () => { cancelled = true; } }
   };
-  await assert.rejects(readJsonLimited(response, 8), /exceeds 6 bytes/);
+  await assert.rejects(readJsonLimited(response, 8), /exceeds 8 bytes/);
   assert.equal(cancelled, true);
 });
