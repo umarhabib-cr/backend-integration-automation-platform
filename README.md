@@ -5,9 +5,9 @@ A self-hosted backend platform for registering integrations, receiving webhooks,
 ## Architecture
 
 - **Node.js + Express** — REST API, authentication, API keys, RBAC, webhook intake, orchestration.
-- **Python + FastAPI** — isolated automation worker service.
-- **PostgreSQL** — users, API keys, integrations, webhook events, executions and audit records.
-- **MongoDB** — flexible integration payload snapshots and execution output documents.
+- **Python + FastAPI** — isolated automation execution service.
+- **PostgreSQL** — users, API keys, integrations, execution records and a durable job outbox.
+- **MongoDB** — optional flexible payload snapshots for future provider adapters.
 - **Redis + BullMQ** — background queue, retries and delayed jobs.
 - **Docker Compose** — local/self-hosted deployment.
 - **GitHub Actions** — CI validation.
@@ -18,34 +18,35 @@ Requirements: Docker Engine and Docker Compose v2.
 
 ```bash
 cp .env.example .env
+# Replace all example secrets and passwords in .env before deployment.
 docker compose up --build -d
 docker compose ps
 ```
 
 Services:
 - API: http://localhost:3000
-- Automation service: http://localhost:8000
-- API health: http://localhost:3000/health
+- Automation service: http://localhost:8000 (internal to the Compose network)
+- API readiness: http://localhost:3000/health
 - Automation health: http://localhost:8000/health
 - OpenAPI docs: http://localhost:8000/docs
 
-The API creates an initial administrator on startup using `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Change the example credentials before exposing the service.
+The API creates an initial administrator on startup using `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Set a unique strong password before first startup. Existing accounts are not silently promoted on later startups.
 
-## Authentication
+## Authentication and authorization
 
-- `POST /api/auth/register` creates a standard user.
+- `POST /api/auth/register` creates a standard viewer account.
 - `POST /api/auth/login` returns a JWT.
 - Use `Authorization: Bearer <token>` for protected endpoints.
 - Admins can issue scoped API keys with `POST /api/keys`.
 - API keys are sent as `X-API-Key`; only their SHA-256 hashes are stored.
-
-Roles: `admin`, `operator`, `viewer`. Admins manage users and keys; operators can manage integrations and trigger runs; viewers can inspect records.
+- API keys accept only `read` and/or `write` scopes. Read endpoints require `read`; write routes require an appropriate role and `write`.
+- Roles: `admin`, `operator`, `viewer`.
 
 ## Main endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/health` | Dependency health |
+| GET | `/health` | PostgreSQL, MongoDB and Redis readiness |
 | POST | `/api/auth/register` | Register user |
 | POST | `/api/auth/login` | Login |
 | GET | `/api/me` | Current identity |
@@ -57,37 +58,44 @@ Roles: `admin`, `operator`, `viewer`. Admins manage users and keys; operators ca
 | GET | `/api/executions` | Execution history |
 | GET | `/api/executions/:id` | Execution details |
 
-## Webhook and job flow
+## Durable webhook and job flow
 
-1. A webhook is validated against the integration's configured secret when one is set.
-2. The raw event is stored in MongoDB and indexed metadata is stored in PostgreSQL.
-3. A BullMQ job is queued in Redis.
-4. The Node worker calls the FastAPI automation service.
-5. Results and failures are persisted; BullMQ retries transient failures with exponential backoff.
-6. Execution records expose status, attempts, timestamps and error summaries.
+1. Webhooks are validated against an integration secret when configured.
+2. PostgreSQL stores the execution and its payload together with an outbox record in one transaction. Duplicate event IDs are rejected.
+3. A worker dispatches pending outbox records to BullMQ. A stable job ID prevents duplicate queue entries if a dispatcher crashes between queue publication and marking the outbox row.
+4. The worker calls the authenticated FastAPI service and persists success, retry and failure state.
+5. Execution detail endpoints read the durable payload from PostgreSQL.
+
+This outbox pattern prevents accepted webhook events from being lost merely because Redis is temporarily unavailable. The dispatcher retries unpublished records on its next polling cycle.
 
 ## Security and operations
 
 - Passwords use bcrypt; JWT secrets and service credentials are environment variables.
 - API keys are stored as one-way hashes and can be revoked.
-- Role checks protect administrative and write operations.
-- Helmet, CORS configuration, request size limits and basic request logging are enabled.
+- Role checks and explicit API key scopes protect read and write operations.
+- Helmet, allowlisted CORS, request size limits and dependency-aware readiness checks are enabled.
+- The automation service is exposed only inside the Compose network.
 - Never commit production secrets. Rotate all example credentials before deployment.
 - Configure TLS at a reverse proxy/load balancer for public deployments.
 - Back up PostgreSQL and MongoDB separately and test restores.
+- For multi-replica deployments, use a shared rate limiter, centralized structured logging, metrics, and external secret management.
 
 ## Development
 
 ```bash
 npm install
 npm run dev
+npm test
+npm run worker
 ```
 
-The Node API expects PostgreSQL, MongoDB and Redis. The Python service can be run independently from `services/automation` using its requirements file.
+The API expects PostgreSQL, MongoDB and Redis. The worker must run as a separate process/container. The Python service can be run independently from `services/automation` using its requirements file.
 
-## Current scope
+## Current scope and production checklist
 
-This repository provides a working foundation for generic webhook-triggered automations. It does not include a visual workflow builder, third-party vendor-specific OAuth connectors, multi-tenant billing, or a production secrets vault. Add provider-specific adapters and operational controls before using it for critical workloads.
+This repository is a backend foundation for generic webhook-triggered automations. It does not yet include a visual workflow builder, vendor-specific OAuth connectors, multi-tenant billing, a production secrets vault, or provider-specific side effects. The included FastAPI executor safely validates and summarizes payloads; it is not yet a live integration with third-party services.
+
+Before critical public workloads, add provider-specific adapters with downstream idempotency keys, distributed rate limiting, metrics/alerts, TLS and secrets management, backup/restore rehearsals, and full staging end-to-end tests. A passing CI run is not a substitute for deployment validation.
 
 ## License
 
