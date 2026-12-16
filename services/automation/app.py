@@ -18,7 +18,6 @@ MAX_REQUEST_BYTES = 1024 * 1024
 
 
 app = FastAPI(title="Automation Execution Service", version="1.2.0")
-app.add_middleware(RequestSizeLimitMiddleware, max_bytes=MAX_REQUEST_BYTES)
 
 
 class RequestSizeLimitMiddleware:
@@ -62,6 +61,9 @@ class RequestSizeLimitMiddleware:
 
 class _RequestBodyTooLarge(Exception):
     pass
+
+
+app.add_middleware(RequestSizeLimitMiddleware, max_bytes=MAX_REQUEST_BYTES)
 
 
 class ExecutionRequest(BaseModel):
