@@ -13,7 +13,7 @@ function validateProductionConfig(env = process.env) {
       throw new Error(`${name} must be a unique production secret of at least 32 characters`);
     }
   }
-  if (new Set(secrets.map(([, value]) => value)).size !== secrets.length) {
+  if (new Set([...secrets.map(([, value]) => value), env.CONFIG_ENCRYPTION_KEY]).size !== secrets.length + 1) {
     throw new Error('Production application and database secrets must all be different');
   }
   if (!env.BOOTSTRAP_ADMIN_EMAIL || !env.BOOTSTRAP_ADMIN_PASSWORD || env.BOOTSTRAP_ADMIN_PASSWORD.length < 16) {
