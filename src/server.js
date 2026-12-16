@@ -11,6 +11,7 @@ async function start() {
   await initDb();
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+  if (password && Buffer.byteLength(password, 'utf8') > 72) throw new Error('BOOTSTRAP_ADMIN_PASSWORD must not exceed bcrypt\'s 72-byte limit');
   if (email && password) {
     const existing = await pool.query('SELECT id FROM users WHERE email=$1', [email.toLowerCase()]);
     if (!existing.rowCount) await pool.query('INSERT INTO users(id,email,password_hash,role) VALUES($1,$2,$3,$4)', [crypto.randomUUID(), email.toLowerCase(), await bcrypt.hash(password, 12), 'admin']);
