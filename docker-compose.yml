@@ -6,9 +6,9 @@ services:
       - "${PORT:-3000}:3000"
     depends_on:
       postgres: { condition: service_healthy }
-      mongo: { condition: service_started }
+      mongo: { condition: service_healthy }
       redis: { condition: service_healthy }
-      automation: { condition: service_started }
+      automation: { condition: service_healthy }
     restart: unless-stopped
 
   worker:
@@ -17,9 +17,9 @@ services:
     env_file: .env
     depends_on:
       postgres: { condition: service_healthy }
-      mongo: { condition: service_started }
+      mongo: { condition: service_healthy }
       redis: { condition: service_healthy }
-      automation: { condition: service_started }
+      automation: { condition: service_healthy }
     restart: unless-stopped
 
   automation:
@@ -27,6 +27,11 @@ services:
     environment:
       SERVICE_TOKEN: ${AUTOMATION_SERVICE_TOKEN}
     expose: ["8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
     restart: unless-stopped
 
   postgres:
@@ -46,6 +51,11 @@ services:
   mongo:
     image: mongo:7
     volumes: [mongo_data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
     restart: unless-stopped
 
   redis:
