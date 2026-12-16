@@ -51,6 +51,9 @@ The API creates an initial administrator on startup using `BOOTSTRAP_ADMIN_EMAIL
 | POST | `/api/auth/login` | Login |
 | GET | `/api/me` | Current identity |
 | POST | `/api/keys` | Create API key (admin) |
+| GET | `/api/keys` | List API keys (admin) |
+| DELETE | `/api/keys/:id` | Revoke API key (admin) |
+| GET | `/api/audit-logs` | Recent administrative audit events |
 | GET | `/api/integrations` | List integrations |
 | POST | `/api/integrations` | Register integration |
 | POST | `/api/webhooks/:integrationId` | Receive webhook |
