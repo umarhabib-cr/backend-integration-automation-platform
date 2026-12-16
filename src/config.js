@@ -16,6 +16,21 @@ function validateProductionConfig(env = process.env) {
   if (new Set([...secrets.map(([, value]) => value), env.CONFIG_ENCRYPTION_KEY]).size !== secrets.length + 1) {
     throw new Error('Production application and database secrets must all be different');
   }
+
+  try {
+    const postgresUrl = new URL(env.DATABASE_URL);
+    const mongoUrl = new URL(env.MONGODB_URI);
+    const redisUrl = new URL(env.REDIS_URL);
+    if (postgresUrl.password !== env.POSTGRES_PASSWORD
+      || mongoUrl.password !== env.MONGO_ROOT_PASSWORD
+      || mongoUrl.username !== env.MONGO_ROOT_USERNAME
+      || redisUrl.password !== env.REDIS_PASSWORD) {
+      throw new Error('Database connection strings do not match their configured credentials');
+    }
+  } catch (error) {
+    if (error.message === 'Database connection strings do not match their configured credentials') throw error;
+    throw new Error('DATABASE_URL, MONGODB_URI and REDIS_URL must be valid production connection strings');
+  }
   if (!env.BOOTSTRAP_ADMIN_EMAIL || !env.BOOTSTRAP_ADMIN_PASSWORD || env.BOOTSTRAP_ADMIN_PASSWORD.length < 16) {
     throw new Error('Production bootstrap admin email and a password of at least 16 characters are required');
   }
