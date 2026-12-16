@@ -38,6 +38,8 @@ jobs:
         run: sed -i "s/^CONFIG_ENCRYPTION_KEY=.*/CONFIG_ENCRYPTION_KEY=$(openssl rand -hex 32)/" .env
       - run: docker compose config -q
       - run: docker compose --profile production config -q
+      - name: Validate Caddy reverse proxy configuration
+        run: docker run --rm -e DOMAIN=localhost -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Build and start the complete stack
         run: docker compose up --build -d
       - name: Wait for API readiness
