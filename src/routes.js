@@ -27,7 +27,7 @@ router.post('/auth/login', async (req, res) => {
   res.json({ token: signToken(user), user: { id: user.id, email: user.email, role: user.role } });
 });
 
-router.get('/me', authenticate, (req, res) => res.json({ user: req.user }));
+router.get('/me', authenticate, requireScope('read'), (req, res) => res.json({ user: req.user }));
 
 router.post('/keys', authenticate, allow('admin'), async (req, res, next) => {
   try {
@@ -36,6 +36,17 @@ router.post('/keys', authenticate, allow('admin'), async (req, res, next) => {
     const result = await pool.query('INSERT INTO api_keys(id,user_id,name,key_hash,scopes) VALUES($1,$2,$3,$4,$5) RETURNING id,name,scopes,created_at', [id(), req.user.sub || req.user.id, input.name || 'API key', hash(raw), input.scopes || ['read','write']]);
     res.status(201).json({ key: raw, metadata: result.rows[0], warning: 'Copy this key now; it cannot be retrieved later.' });
   } catch (e) { next(e); }
+});
+
+router.get('/keys', authenticate, allow('admin'), async (req, res) => {
+  const result = await pool.query('SELECT id,name,scopes,created_at,revoked_at FROM api_keys WHERE user_id=$1 ORDER BY created_at DESC', [req.user.sub || req.user.id]);
+  res.json({ keys: result.rows });
+});
+
+router.delete('/keys/:id', authenticate, allow('admin'), async (req, res) => {
+  const result = await pool.query('UPDATE api_keys SET revoked_at=NOW() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL RETURNING id', [req.params.id, req.user.sub || req.user.id]);
+  if (!result.rowCount) return res.status(404).json({ error: 'API key not found or already revoked' });
+  res.status(204).end();
 });
 
 router.get('/integrations', authenticate, requireScope('read'), async (req, res) => {
