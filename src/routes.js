@@ -3,12 +3,28 @@ const crypto = require('node:crypto');
 const { z } = require('zod');
 const { pool, Payload } = require('./db');
 const { hash, signToken, authenticate, allow, requireScope, bcrypt } = require('./auth');
+const { encryptJson } = require('./secrets');
 
 const router = express.Router();
 const id = () => crypto.randomUUID();
 const registerSchema = z.object({ email: z.string().email(), password: z.string().min(10).max(128) });
 const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1).max(128) });
-const integrationSchema = z.object({ name: z.string().min(2).max(100), kind: z.string().min(2).max(50), webhookSecret: z.string().min(12).optional() });
+const integrationSchema = z.object({
+  name: z.string().min(2).max(100),
+  kind: z.enum(['generic', 'webhook_forward']),
+  webhookSecret: z.string().min(12).optional(),
+  config: z.object({
+    targetUrl: z.string().url().refine(value => new URL(value).protocol === 'https:', 'Outbound target must use HTTPS'),
+    signingSecret: z.string().min(24).max(256)
+  }).optional()
+}).superRefine((value, context) => {
+  if (value.kind === 'webhook_forward' && !value.config) {
+    context.addIssue({ code: 'custom', path: ['config'], message: 'Webhook forwarding requires targetUrl and signingSecret' });
+  }
+  if (value.kind === 'generic' && value.config) {
+    context.addIssue({ code: 'custom', path: ['config'], message: 'Generic integrations do not accept adapter configuration' });
+  }
+});
 const keySchema = z.object({ name: z.string().min(1).max(80).optional(), scopes: z.array(z.enum(['read','write'])).min(1).max(2).optional() });
 
 router.post('/auth/register', async (req, res, next) => {
@@ -67,7 +83,14 @@ router.get('/integrations', authenticate, requireScope('read'), async (req, res)
 router.post('/integrations', authenticate, allow('admin','operator'), async (req, res, next) => {
   try {
     const input = integrationSchema.parse(req.body);
-    const result = await pool.query('INSERT INTO integrations(id,owner_id,name,kind,webhook_secret_hash) VALUES($1,$2,$3,$4,$5) RETURNING id,name,kind,enabled,created_at', [id(), req.user.sub || req.user.id, input.name, input.kind, input.webhookSecret ? hash(input.webhookSecret) : null]);
+    let encryptedConfig = null;
+    if (input.kind === 'webhook_forward') {
+      const host = new URL(input.config.targetUrl).hostname.toLowerCase();
+      const allowedHosts = (process.env.OUTBOUND_ALLOWED_HOSTS || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+      if (!allowedHosts.includes(host)) return res.status(400).json({ error: 'Outbound target host is not in OUTBOUND_ALLOWED_HOSTS' });
+      encryptedConfig = encryptJson(input.config);
+    }
+    const result = await pool.query('INSERT INTO integrations(id,owner_id,name,kind,webhook_secret_hash,config_encrypted) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,name,kind,enabled,created_at', [id(), req.user.sub || req.user.id, input.name, input.kind, input.webhookSecret ? hash(input.webhookSecret) : null, encryptedConfig]);
     await pool.query('INSERT INTO audit_logs(user_id,action,resource) VALUES($1,$2,$3)', [req.user.sub || req.user.id, 'integration.created', result.rows[0].id]);
     res.status(201).json({ integration: result.rows[0] });
   } catch (e) { next(e); }
