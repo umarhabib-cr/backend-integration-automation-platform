@@ -7,12 +7,28 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 import app as automation
 
-client = TestClient(automation.app)
+
+class ASGITestClient:
+    def _request(self, method, path, **kwargs):
+        async def send():
+            transport = httpx.ASGITransport(app=automation.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as session:
+                return await session.request(method, path, **kwargs)
+        return asyncio.run(send())
+
+    def get(self, path, **kwargs):
+        return self._request("GET", path, **kwargs)
+
+    def post(self, path, **kwargs):
+        return self._request("POST", path, **kwargs)
+
+
+client = ASGITestClient()
 TOKEN = "test-service-token"
 
 
