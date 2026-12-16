@@ -57,6 +57,10 @@ jobs:
       - name: Verify database backup and restore
         run: |
           bash scripts/backup.sh /tmp/platform-backup
+          test "$(stat -c '%a' /tmp/platform-backup)" = "700"
+          test "$(stat -c '%a' /tmp/platform-backup/postgres.dump)" = "600"
+          test "$(stat -c '%a' /tmp/platform-backup/mongo.archive.gz)" = "600"
+          test "$(stat -c '%a' /tmp/platform-backup/SHA256SUMS)" = "600"
           bash scripts/restore.sh /tmp/platform-backup <<'RESTORE_CONFIRMATION'
           RESTORE
           RESTORE_CONFIRMATION
