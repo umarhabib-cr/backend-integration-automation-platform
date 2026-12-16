@@ -24,8 +24,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r services/automation/requirements.txt
+      - run: pip install -r services/automation/requirements-dev.txt
       - run: python -m compileall -q services/automation
+      - run: pytest -q services/automation/tests
   compose:
     runs-on: ubuntu-latest
     steps:
