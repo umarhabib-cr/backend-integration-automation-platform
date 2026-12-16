@@ -147,3 +147,48 @@ def test_webhook_forward_rejects_mixed_public_and_private_dns(monkeypatch):
         "config": {"targetUrl": "https://hooks.example.com/events", "signingSecret": "a-very-long-test-signing-secret"},
     })
     assert response.status_code == 400
+
+def test_streaming_request_limit_without_content_length():
+    async def run():
+        messages = [
+            {"type": "http.request", "body": b"123", "more_body": True},
+            {"type": "http.request", "body": b"45", "more_body": True},
+        ]
+        sent = []
+
+        async def receive():
+            return messages.pop(0)
+
+        async def send(message):
+            sent.append(message)
+
+        async def consume_body(scope, receive, send):
+            while True:
+                message = await receive()
+                if not message.get("more_body", False):
+                    break
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"ok"})
+
+        middleware = automation.RequestSizeLimitMiddleware(consume_body, max_bytes=4)
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/execute",
+            "raw_path": b"/execute",
+            "query_string": b"",
+            "headers": [],
+            "server": ("test", 80),
+            "client": ("127.0.0.1", 12345),
+        }
+        await middleware(scope, receive, send)
+        assert sent[0]["type"] == "http.response.start"
+        assert sent[0]["status"] == 413
+        body = sent[1]["body"]
+        assert b"exceeds 1 MiB" in body
+
+    asyncio.run(run())
+
