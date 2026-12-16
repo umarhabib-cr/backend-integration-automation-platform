@@ -43,6 +43,7 @@ restart_services() {
     }
   else
     echo "Restore failed. API and worker are intentionally left stopped to avoid serving partially restored data." >&2
+    return "$exit_code"
   fi
 }
 trap restart_services EXIT
