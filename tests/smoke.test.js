@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { requireScope, allow, authenticate, signToken } = require('../src/auth');
+const { encryptJson, decryptJson } = require('../src/secrets');
 
 function invoke(middleware, user) {
   const req = { user };
@@ -74,4 +75,21 @@ test('production startup rejects weak placeholder secrets before connecting to s
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /JWT_SECRET must be a unique production secret/);
+});
+
+
+test('integration secrets are encrypted and authenticated with AES-256-GCM', () => {
+  process.env.CONFIG_ENCRYPTION_KEY = 'ab'.repeat(32);
+  const config = { targetUrl: 'https://hooks.example.com', signingSecret: 'secret-value' };
+  const encrypted = encryptJson(config);
+  assert.equal(encrypted.includes('secret-value'), false);
+  assert.deepEqual(decryptJson(encrypted), config);
+  const tampered = JSON.parse(encrypted);
+  tampered.data = Buffer.from('tampered').toString('base64');
+  assert.throws(() => decryptJson(JSON.stringify(tampered)));
+});
+
+test('configuration encryption rejects invalid key lengths', () => {
+  process.env.CONFIG_ENCRYPTION_KEY = 'too-short';
+  assert.throws(() => encryptJson({ secret: true }), /exactly 64 hexadecimal characters/);
 });
