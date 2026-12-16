@@ -20,6 +20,7 @@ async function start() {
     if (!process.env.BOOTSTRAP_ADMIN_EMAIL || !process.env.BOOTSTRAP_ADMIN_PASSWORD || process.env.BOOTSTRAP_ADMIN_PASSWORD.length < 16) {
       throw new Error('Production bootstrap admin email and a password of at least 16 characters are required');
     }
+    if (!/^[a-f0-9]{64}$/i.test(process.env.CONFIG_ENCRYPTION_KEY || '')) throw new Error('CONFIG_ENCRYPTION_KEY must be a 32-byte hexadecimal key in production');
     if (!process.env.CORS_ORIGIN) throw new Error('CORS_ORIGIN must be explicitly configured in production');
   }
   await initDb();
