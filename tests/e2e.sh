@@ -6,8 +6,14 @@ ADMIN_EMAIL="${BOOTSTRAP_ADMIN_EMAIL:-admin@example.com}"
 ADMIN_PASSWORD="${BOOTSTRAP_ADMIN_PASSWORD:-ChangeMe-Immediately-123!}"
 
 login_payload=$(jq -n --arg email "$ADMIN_EMAIL" --arg password "$ADMIN_PASSWORD" '{email:$email,password:$password}')
-login_response=$(curl -fsS -H 'content-type: application/json' -d "$login_payload" "$BASE_URL/api/auth/login")
-token=$(jq -r '.token // empty' <<<"$login_response")
+login_response=$(curl -sS -w '\\n%{http_code}' -H 'content-type: application/json' -d "$login_payload" "$BASE_URL/api/auth/login")
+login_status=$(tail -n 1 <<<"$login_response")
+login_body=$(sed '$d' <<<"$login_response")
+if [ "$login_status" != "200" ]; then
+  echo "Bootstrap admin login failed (HTTP $login_status): $login_body" >&2
+  exit 1
+fi
+token=$(jq -r '.token // empty' <<<"$login_body")
 test -n "$token"
 
 key_payload=$(jq -n '{name:"CI read-only key",scopes:["read"]}')
