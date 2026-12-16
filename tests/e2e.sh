@@ -35,6 +35,12 @@ integration_payload=$(jq -n '{name:"CI webhook integration",kind:"generic",webho
 integration_response=$(curl -fsS -H "authorization: Bearer $token" -H 'content-type: application/json' -d "$integration_payload" "$BASE_URL/api/integrations")
 integration_id=$(jq -r '.integration.id // empty' <<<"$integration_response")
 test -n "$integration_id"
+disable_status=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$BASE_URL/api/integrations/$integration_id" -H "authorization: Bearer $token" -H 'content-type: application/json' -d '{"enabled":false}')
+test "$disable_status" = "200"
+disabled_webhook_status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/webhooks/$integration_id" -H 'content-type: application/json' -H 'x-webhook-secret: ci-webhook-secret-123' -H 'x-event-id: ci-disabled-event' -d '{"source":"ci"}')
+test "$disabled_webhook_status" = "404"
+enable_status=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$BASE_URL/api/integrations/$integration_id" -H "authorization: Bearer $token" -H 'content-type: application/json' -d '{"enabled":true}')
+test "$enable_status" = "200"
 
 forward_payload=$(jq -n '{name:"CI outbound webhook",kind:"webhook_forward",webhookSecret:"ci-forward-secret-123",config:{targetUrl:"https://hooks.example.com/ci",signingSecret:"ci-outbound-signing-secret-123456"}}')
 forward_response=$(curl -fsS -H "authorization: Bearer $token" -H 'content-type: application/json' -d "$forward_payload" "$BASE_URL/api/integrations")
