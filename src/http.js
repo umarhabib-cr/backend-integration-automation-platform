@@ -4,7 +4,7 @@ async function readJsonLimited(response, maxBytes = MAX_AUTOMATION_RESPONSE_BYTE
   const declaredLength = Number(response.headers.get('content-length'));
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     await response.body?.cancel().catch(() => {});
-    throw new Error('Automation service response exceeds 1 MiB');
+    throw new Error('Automation service response exceeds ${maxBytes} bytes');
   }
   if (!response.body) throw new Error('Automation service returned an empty response body');
 
@@ -18,7 +18,7 @@ async function readJsonLimited(response, maxBytes = MAX_AUTOMATION_RESPONSE_BYTE
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => {});
-        throw new Error('Automation service response exceeds 1 MiB');
+        throw new Error('Automation service response exceeds ${maxBytes} bytes');
       }
       chunks.push(Buffer.from(value));
     }
