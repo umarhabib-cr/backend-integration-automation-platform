@@ -15,6 +15,12 @@ fi
 token=$(jq -r '.token // empty' <<<"$login_body")
 test -n "$token"
 
+malformed_json_status=$(curl -sS -o /tmp/malformed-response.json -w '%{http_code}' -X POST "$BASE_URL/api/auth/login" -H 'content-type: application/json' --data-binary '{"email":')
+test "$malformed_json_status" = "400"
+python -c "print('{\\"padding\\":\\"' + 'a' * (1024 * 1024) + '\\"}') " > /tmp/oversized-request.json
+oversized_json_status=$(curl -sS -o /tmp/oversized-response.json -w '%{http_code}' -X POST "$BASE_URL/api/auth/login" -H 'content-type: application/json' --data-binary @/tmp/oversized-request.json)
+test "$oversized_json_status" = "413"
+
 operator_payload=$(jq -n '{email:"operator-ci@example.com",password:"Strong-Operator-Password-123!"}')
 register_response=$(curl -fsS -H 'content-type: application/json' -d "$operator_payload" "$BASE_URL/api/auth/register")
 operator_id=$(jq -r '.user.id // empty' <<<"$register_response")
@@ -43,6 +49,11 @@ api_key=$(jq -r '.key // empty' <<<"$key_response")
 key_id=$(jq -r '.metadata.id // empty' <<<"$key_response")
 test -n "$api_key"
 test -n "$key_id"
+
+admin_read_status=$(curl -sS -o /dev/null -w '%{http_code}' -H "x-api-key: $api_key" "$BASE_URL/api/keys")
+test "$admin_read_status" = "200"
+admin_write_status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/keys" -H "x-api-key: $api_key" -H 'content-type: application/json' -d '{"name":"Forbidden key","scopes":["read"]}')
+test "$admin_write_status" = "403"
 
 read_status=$(curl -sS -o /dev/null -w '%{http_code}' -H "x-api-key: $api_key" "$BASE_URL/api/integrations")
 test "$read_status" = "200"
