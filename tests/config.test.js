@@ -38,6 +38,10 @@ test('rejects reused application and database secrets', () => {
   assert.throws(() => validateProductionConfig(validProductionEnv({ REDIS_PASSWORD: 'a'.repeat(64) })), /must all be different/);
 });
 
+test('rejects an encryption key reused as an application secret', () => {
+  assert.throws(() => validateProductionConfig(validProductionEnv({ CONFIG_ENCRYPTION_KEY: 'a'.repeat(64) })), /must all be different/);
+});
+
 test('does not impose production restrictions in development', () => {
   assert.doesNotThrow(() => validateProductionConfig({ NODE_ENV: 'development' }));
 });
