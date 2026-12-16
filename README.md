@@ -79,6 +79,7 @@ This outbox pattern prevents accepted webhook events from being lost merely beca
 - Role checks and explicit API key scopes protect read and write operations.
 - Helmet, allowlisted CORS, request size limits and dependency-aware readiness checks are enabled.
 - The automation service is exposed only inside the Compose network.
+- In `NODE_ENV=production`, startup rejects placeholder/short JWT, service-token and database secrets, requires a strong bootstrap admin password, and requires an explicit CORS allowlist.
 - Never commit production secrets. Rotate all example credentials before deployment.
 - Configure TLS at a reverse proxy/load balancer for public deployments.
 - Back up PostgreSQL and MongoDB separately and test restores.
