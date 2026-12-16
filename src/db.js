@@ -25,9 +25,10 @@ async function initDb() {
     );
     CREATE TABLE IF NOT EXISTS integrations (
       id UUID PRIMARY KEY, owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL, kind TEXT NOT NULL, webhook_secret_hash TEXT,
+      name TEXT NOT NULL, kind TEXT NOT NULL, webhook_secret_hash TEXT, config_encrypted TEXT,
       enabled BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE integrations ADD COLUMN IF NOT EXISTS config_encrypted TEXT;
     CREATE TABLE IF NOT EXISTS executions (
       id UUID PRIMARY KEY, integration_id UUID NOT NULL REFERENCES integrations(id) ON DELETE CASCADE,
       event_id TEXT, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
