@@ -93,3 +93,42 @@ test('configuration encryption rejects invalid key lengths', () => {
   process.env.CONFIG_ENCRYPTION_KEY = 'too-short';
   assert.throws(() => encryptJson({ secret: true }), /exactly 64 hexadecimal characters/);
 });
+
+test('secret generator creates consistent strong application and database credentials', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { spawnSync } = require('node:child_process');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'platform-env-'));
+  const envPath = path.join(directory, '.env');
+  fs.writeFileSync(envPath, [
+    'JWT_SECRET=replace',
+    'POSTGRES_PASSWORD=replace',
+    'DATABASE_URL=postgres://platform:replace@postgres:5432/integration_platform',
+    'MONGO_ROOT_USERNAME=platform',
+    'MONGO_ROOT_PASSWORD=replace',
+    'MONGODB_URI=mongodb://platform:replace@mongo:27017/integration_platform?authSource=admin',
+    'REDIS_PASSWORD=replace',
+    'REDIS_URL=redis://:replace@redis:6379',
+    'AUTOMATION_SERVICE_TOKEN=replace',
+    'CONFIG_ENCRYPTION_KEY=replace'
+  ].join('\\n') + '\\n');
+  try {
+    const result = spawnSync(process.execPath, ['scripts/generate-secrets.js', envPath], {
+      cwd: path.resolve(__dirname, '..'), encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const values = Object.fromEntries(fs.readFileSync(envPath, 'utf8').trim().split(/\\r?\\n/).map(line => {
+      const index = line.indexOf('=');
+      return [line.slice(0, index), line.slice(index + 1)];
+    }));
+    for (const key of ['JWT_SECRET', 'POSTGRES_PASSWORD', 'MONGO_ROOT_PASSWORD', 'REDIS_PASSWORD', 'AUTOMATION_SERVICE_TOKEN', 'CONFIG_ENCRYPTION_KEY']) {
+      assert.match(values[key], /^[a-f0-9]{64}$/);
+    }
+    assert.match(values.DATABASE_URL, new RegExp(values.POSTGRES_PASSWORD));
+    assert.match(values.MONGODB_URI, new RegExp(values.MONGO_ROOT_PASSWORD));
+    assert.match(values.REDIS_URL, new RegExp(values.REDIS_PASSWORD));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
