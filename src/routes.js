@@ -7,8 +7,10 @@ const { encryptJson } = require('./secrets');
 
 const router = express.Router();
 const id = () => crypto.randomUUID();
-const registerSchema = z.object({ email: z.string().email(), password: z.string().min(10).max(128) });
-const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1).max(128) });
+const passwordSchema = z.string().min(10).max(72).refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must not exceed bcrypt\'s 72-byte limit');
+const loginPasswordSchema = z.string().min(1).max(72).refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must not exceed bcrypt\'s 72-byte limit');
+const registerSchema = z.object({ email: z.string().email(), password: passwordSchema });
+const loginSchema = z.object({ email: z.string().email(), password: loginPasswordSchema });
 const integrationSchema = z.object({
   name: z.string().min(2).max(100),
   kind: z.enum(['generic', 'webhook_forward']),
