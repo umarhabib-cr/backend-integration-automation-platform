@@ -18,9 +18,8 @@ Requirements: Docker Engine and Docker Compose v2.
 
 ```bash
 cp .env.example .env
-# Generate a unique encryption key for this installation.
-sed -i "s/^CONFIG_ENCRYPTION_KEY=.*/CONFIG_ENCRYPTION_KEY=$(openssl rand -hex 32)/" .env
-# Replace all other example secrets and passwords in .env before deployment.
+node scripts/generate-secrets.js
+# Set BOOTSTRAP_ADMIN_PASSWORD and CORS_ORIGIN in .env before starting.
 docker compose up --build -d
 docker compose ps
 ```
@@ -29,8 +28,8 @@ On Windows PowerShell, use:
 
 ```powershell
 Copy-Item .env.example .env
-node -e "const fs=require('fs'),c=require('crypto'),p='.env';const s=fs.readFileSync(p,'utf8').replace(/^CONFIG_ENCRYPTION_KEY=.*/m,'CONFIG_ENCRYPTION_KEY='+c.randomBytes(32).toString('hex'));fs.writeFileSync(p,s)"
-# Edit .env and replace the remaining example passwords and secrets.
+node scripts/generate-secrets.js
+# Edit .env and set BOOTSTRAP_ADMIN_PASSWORD and CORS_ORIGIN.
 docker compose up --build -d
 docker compose ps
 ```
