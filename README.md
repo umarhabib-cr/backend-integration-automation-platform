@@ -125,7 +125,7 @@ This outbox pattern prevents accepted webhook events from being lost merely beca
 
 ## Security and operations
 
-- Passwords use bcrypt with a 72-byte UTF-8 maximum (enforced at registration, login, and bootstrap); JWT secrets and service credentials are environment variables.
+- Passwords use bcrypt with a 72-byte UTF-8 maximum (enforced at registration, login, and bootstrap); JWTs use HS256, and each authenticated request reloads the current user role so demotions and deleted accounts take effect immediately.
 - API keys are stored as one-way hashes, can be listed/revoked by an admin, and are checked against explicit read/write scopes.
 - Authentication and webhook rate limits use Redis, so limits are shared across API replicas.
 - Role checks and explicit API key scopes protect read and write operations.
