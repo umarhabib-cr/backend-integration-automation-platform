@@ -34,6 +34,12 @@ test('duplicate database records receive HTTP 409', () => {
   assert.equal(result.statusCode, 409);
 });
 
+test('malformed UUID or database identifier receives HTTP 400', () => {
+  const result = invoke({ code: '22P02' });
+  assert.equal(result.statusCode, 400);
+  assert.equal(result.body.error, 'Invalid identifier');
+});
+
 test('unexpected errors return a generic HTTP 500', () => {
   const original = console.error;
   console.error = () => {};
