@@ -46,5 +46,6 @@ app.get('/health', async (req, res) => {
   res.status(healthy ? 200 : 503).json({ status: healthy ? 'ok' : 'degraded', service: 'api', checks, timestamp: new Date().toISOString() });
 });
 app.use('/api', routes);
+app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 app.use(handleApiError);
 module.exports = app;
