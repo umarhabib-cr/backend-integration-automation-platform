@@ -18,7 +18,9 @@ Requirements: Docker Engine and Docker Compose v2.
 
 ```bash
 cp .env.example .env
-# Replace all example secrets and passwords in .env before deployment.
+# Generate a unique encryption key for this installation.
+sed -i "s/^CONFIG_ENCRYPTION_KEY=.*/CONFIG_ENCRYPTION_KEY=$(openssl rand -hex 32)/" .env
+# Replace all other example secrets and passwords in .env before deployment.
 docker compose up --build -d
 docker compose ps
 ```
