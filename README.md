@@ -49,7 +49,7 @@ The optional production Compose profile adds Caddy as a public reverse proxy. Ca
 
 1. Point the domain's DNS A/AAAA records to the server and allow inbound TCP ports 80 and 443 (plus UDP 443 for HTTP/3).
 2. Copy .env.example to .env and run node scripts/generate-secrets.js **before creating production data**. Keep the generated CONFIG_ENCRYPTION_KEY backed up separately.
-3. Set NODE_ENV=production, DOMAIN to the public API hostname that resolves to this server (for example, api.example.com), CORS_ORIGIN to the exact HTTPS origin of your browser frontend (for example, https://app.example.com; it may be a different hostname), and set a unique bootstrap admin password of 16–72 UTF-8 bytes.
+3. Set NODE_ENV=production, DOMAIN to the public API hostname that resolves to this server (for example, api.example.com), CORS_ORIGIN to the exact HTTPS origin of your browser frontend (for example, https://app.example.com; it may be a different hostname), set TRUST_PROXY_HOPS=1 for the single Caddy proxy hop, and set a unique bootstrap admin password of 16–72 UTF-8 bytes.
 4. Start the stack with:
 
     docker compose --profile production up --build -d
