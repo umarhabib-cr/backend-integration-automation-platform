@@ -35,7 +35,15 @@ fi
 
 docker compose stop api worker
 restart_services() {
-  docker compose start api worker >/dev/null 2>&1 || true
+  local exit_code=$?
+  if [[ "$exit_code" -eq 0 ]]; then
+    docker compose start api worker >/dev/null 2>&1 || {
+      echo "Restore completed, but API/worker restart failed. Inspect docker compose logs." >&2
+      return 1
+    }
+  else
+    echo "Restore failed. API and worker are intentionally left stopped to avoid serving partially restored data." >&2
+  fi
 }
 trap restart_services EXIT
 
