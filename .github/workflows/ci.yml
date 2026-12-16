@@ -37,6 +37,7 @@ jobs:
       - name: Generate ephemeral CI encryption key
         run: sed -i "s/^CONFIG_ENCRYPTION_KEY=.*/CONFIG_ENCRYPTION_KEY=$(openssl rand -hex 32)/" .env
       - run: docker compose config -q
+      - run: docker compose --profile production config -q
       - name: Build and start the complete stack
         run: docker compose up --build -d
       - name: Wait for API readiness
