@@ -1,4 +1,8 @@
 {$DOMAIN} {
   encode zstd gzip
+  log {
+    output stdout
+    format json
+  }
   reverse_proxy api:3000
 }
