@@ -39,6 +39,12 @@ operator_token=$(jq -r '.token // empty' <<<"$operator_login")
 test -n "$operator_token"
 operator_write_status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/integrations" -H "authorization: Bearer $operator_token" -H 'content-type: application/json' -d '{"name":"Operator integration","kind":"generic"}')
 test "$operator_write_status" = "201"
+demote_operator_status=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$BASE_URL/api/users/$operator_id/role" -H "authorization: Bearer $token" -H 'content-type: application/json' -d '{"role":"viewer"}')
+test "$demote_operator_status" = "200"
+stale_operator_write_status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/integrations" -H "authorization: Bearer $operator_token" -H 'content-type: application/json' -d '{"name":"Stale token forbidden","kind":"generic"}')
+test "$stale_operator_write_status" = "403"
+restore_operator_status=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$BASE_URL/api/users/$operator_id/role" -H "authorization: Bearer $token" -H 'content-type: application/json' -d '{"role":"operator"}')
+test "$restore_operator_status" = "200"
 admin_id=$(jq -r '.user.id' <<<"$login_body")
 self_demotion_status=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$BASE_URL/api/users/$admin_id/role" -H "authorization: Bearer $token" -H 'content-type: application/json' -d '{"role":"viewer"}')
 test "$self_demotion_status" = "400"
