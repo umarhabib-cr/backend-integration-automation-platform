@@ -32,6 +32,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cp .env.example .env
+      - name: Generate ephemeral CI encryption key
+        run: sed -i "s/^CONFIG_ENCRYPTION_KEY=.*/CONFIG_ENCRYPTION_KEY=$(openssl rand -hex 32)/" .env
       - run: docker compose config -q
       - name: Build and start the complete stack
         run: docker compose up --build -d
