@@ -29,6 +29,7 @@ async function initDb() {
       enabled BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE integrations ADD COLUMN IF NOT EXISTS config_encrypted TEXT;
+    CREATE INDEX IF NOT EXISTS integrations_owner_created_idx ON integrations(owner_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS executions (
       id UUID PRIMARY KEY, integration_id UUID NOT NULL REFERENCES integrations(id) ON DELETE CASCADE,
       event_id TEXT, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
@@ -37,6 +38,8 @@ async function initDb() {
     );
     ALTER TABLE executions ADD COLUMN IF NOT EXISTS payload JSONB;
     CREATE INDEX IF NOT EXISTS executions_created_at_idx ON executions(created_at DESC);
+    CREATE INDEX IF NOT EXISTS executions_integration_created_idx ON executions(integration_id,created_at DESC);
+    CREATE INDEX IF NOT EXISTS executions_reconcile_idx ON executions(created_at,id) WHERE status IN ('queued','retrying','running');
     CREATE UNIQUE INDEX IF NOT EXISTS executions_integration_event_idx ON executions(integration_id,event_id) WHERE event_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS execution_outbox (
       id BIGSERIAL PRIMARY KEY, execution_id UUID NOT NULL UNIQUE REFERENCES executions(id) ON DELETE CASCADE,
@@ -44,10 +47,12 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS execution_outbox_pending_idx ON execution_outbox(id) WHERE published_at IS NULL;
+    CREATE INDEX IF NOT EXISTS api_keys_user_created_idx ON api_keys(user_id,created_at DESC);
     CREATE TABLE IF NOT EXISTS audit_logs (
       id BIGSERIAL PRIMARY KEY, user_id UUID REFERENCES users(id) ON DELETE SET NULL,
       action TEXT NOT NULL, resource TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE INDEX IF NOT EXISTS audit_logs_user_created_idx ON audit_logs(user_id,created_at DESC);
   `);
 }
 
