@@ -76,6 +76,29 @@ The API creates an initial administrator on startup using `BOOTSTRAP_ADMIN_EMAIL
 | GET | `/api/executions` | Execution history |
 | GET | `/api/executions/:id` | Execution details |
 
+## Create an outbound webhook integration
+
+The `generic` kind acknowledges and records an event. The `webhook_forward` kind sends the payload to an HTTPS endpoint that you explicitly allowlisted in `OUTBOUND_ALLOWED_HOSTS`.
+
+Create one as an administrator or operator:
+
+```bash
+curl -X POST http://localhost:3000/api/integrations \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "CRM event forwarder",
+    "kind": "webhook_forward",
+    "webhookSecret": "incoming-webhook-secret",
+    "config": {
+      "targetUrl": "https://hooks.example.com/events",
+      "signingSecret": "replace-with-a-long-per-integration-secret"
+    }
+  }'
+```
+
+The returned integration ID is the webhook URL suffix. Incoming events require the configured `X-Webhook-Secret` and should include a stable `X-Event-ID`. Outbound deliveries include an `Idempotency-Key`, `X-Platform-Event-ID`, and `X-Platform-Signature: sha256=...` HMAC over canonical JSON (UTF-8, sorted keys, compact separators). The receiver should verify the signature and deduplicate by idempotency key.
+
 ## Durable webhook and job flow
 
 1. Webhooks are validated against an integration secret when configured.
