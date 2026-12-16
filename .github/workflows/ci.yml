@@ -57,7 +57,7 @@ jobs:
       - name: Verify database backup and restore
         run: |
           bash scripts/backup.sh /tmp/platform-backup
-          printf 'RESTORE\\n' | bash scripts/restore.sh /tmp/platform-backup
+          printf 'RESTORE\n' | bash scripts/restore.sh /tmp/platform-backup
           for attempt in $(seq 1 30); do
             if curl -fsS http://localhost:3000/health; then
               exit 0
