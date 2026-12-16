@@ -10,7 +10,9 @@ async function start() {
     const secrets = [
       ['JWT_SECRET', process.env.JWT_SECRET],
       ['AUTOMATION_SERVICE_TOKEN', process.env.AUTOMATION_SERVICE_TOKEN],
-      ['POSTGRES_PASSWORD', process.env.POSTGRES_PASSWORD]
+      ['POSTGRES_PASSWORD', process.env.POSTGRES_PASSWORD],
+      ['MONGO_ROOT_PASSWORD', process.env.MONGO_ROOT_PASSWORD],
+      ['REDIS_PASSWORD', process.env.REDIS_PASSWORD]
     ];
     for (const [name, value] of secrets) {
       if (!value || value.length < 32 || /replace|change|example|placeholder/i.test(value)) {
