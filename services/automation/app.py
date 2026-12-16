@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
+import aiohttp
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
@@ -35,7 +35,7 @@ async def _resolve_host(host: str) -> list[str]:
     return list({record[4][0] for record in records})
 
 
-async def _validated_target(target: str) -> str:
+async def _validated_target(target: str) -> tuple[str, str, list[str]]:
     try:
         parsed = urlparse(target)
         host = (parsed.hostname or "").encode("idna").decode("ascii").lower().rstrip(".")
@@ -43,11 +43,15 @@ async def _validated_target(target: str) -> str:
     except (UnicodeError, ValueError):
         raise HTTPException(status_code=400, detail="Outbound target URL is invalid")
 
-    allowed = {
-        item.strip().encode("idna").decode("ascii").lower().rstrip(".")
-        for item in os.getenv("OUTBOUND_ALLOWED_HOSTS", "").split(",")
-        if item.strip()
-    }
+    allowed = set()
+    try:
+        allowed = {
+            item.strip().encode("idna").decode("ascii").lower().rstrip(".")
+            for item in os.getenv("OUTBOUND_ALLOWED_HOSTS", "").split(",")
+            if item.strip()
+        }
+    except UnicodeError as exc:
+        raise HTTPException(status_code=500, detail="Outbound hostname allowlist is invalid") from exc
     if (
         parsed.scheme != "https" or not host or parsed.username or parsed.password
         or port not in (None, 443) or host not in allowed
@@ -72,7 +76,53 @@ async def _validated_target(target: str) -> str:
         raise HTTPException(status_code=502, detail="Outbound target resolved to an invalid address") from exc
     if any(not address.is_global for address in resolved):
         raise HTTPException(status_code=400, detail="Outbound target resolves to a non-public network address")
-    return target
+    # Return the exact vetted addresses. The HTTP connector below is pinned to this
+    # set, so it cannot perform a second DNS lookup after this security check.
+    return target, host, list(dict.fromkeys(str(address) for address in resolved))
+
+
+class _PinnedResolver(aiohttp.abc.AbstractResolver):
+    def __init__(self, hostname: str, addresses: list[str]):
+        self.hostname = hostname
+        self.addresses = addresses
+
+    async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET):
+        normalized = host.encode("idna").decode("ascii").lower().rstrip(".")
+        if normalized != self.hostname or port != 443:
+            raise OSError("Pinned resolver refused an unexpected destination")
+        records = []
+        for address in self.addresses:
+            ip = ipaddress.ip_address(address)
+            if family not in (socket.AF_UNSPEC, ip.version == 4 and socket.AF_INET or socket.AF_INET6):
+                continue
+            records.append({
+                "hostname": host,
+                "host": address,
+                "port": port,
+                "family": socket.AF_INET if ip.version == 4 else socket.AF_INET6,
+                "proto": 0,
+                "flags": socket.AI_NUMERICHOST,
+            })
+        if not records:
+            raise OSError("No pinned address matches the requested address family")
+        return records
+
+    async def close(self):
+        return None
+
+
+async def _post_pinned(target: str, host: str, addresses: list[str], body: bytes, headers: dict[str, str]):
+    resolver = _PinnedResolver(host, addresses)
+    connector = aiohttp.TCPConnector(resolver=resolver, use_dns_cache=False, ssl=True)
+    timeout = aiohttp.ClientTimeout(total=10)
+    async with aiohttp.ClientSession(
+        connector=connector, timeout=timeout, trust_env=False,
+        auto_decompress=False,
+    ) as session:
+        async with session.post(target, data=body, headers=headers, allow_redirects=False) as response:
+            response.raise_for_status()
+            excerpt = (await response.content.read(501))[:500].decode("utf-8", errors="replace")
+            return response.status, excerpt
 
 
 async def _forward_webhook(request: ExecutionRequest) -> dict[str, Any]:
@@ -82,7 +132,7 @@ async def _forward_webhook(request: ExecutionRequest) -> dict[str, Any]:
     if not isinstance(target, str) or not isinstance(secret, str) or len(secret) < 24:
         raise HTTPException(status_code=400, detail="Webhook forwarding configuration is incomplete")
 
-    target = await _validated_target(target)
+    target, host, addresses = await _validated_target(target)
     body = json.dumps(request.payload, separators=(",", ":"), sort_keys=True).encode()
     signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     headers = {
@@ -92,12 +142,10 @@ async def _forward_webhook(request: ExecutionRequest) -> dict[str, Any]:
         "x-platform-signature": f"sha256={signature}",
     }
     try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, trust_env=False) as client:
-            response = await client.post(target, content=body, headers=headers)
-            response.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(status_code=502, detail=f"Outbound endpoint returned HTTP {exc.response.status_code}") from exc
-    except httpx.RequestError as exc:
+        status_code, response_excerpt = await _post_pinned(target, host, addresses, body, headers)
+    except aiohttp.ClientResponseError as exc:
+        raise HTTPException(status_code=502, detail=f"Outbound endpoint returned HTTP {exc.status}") from exc
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
         raise HTTPException(status_code=502, detail="Outbound endpoint could not be reached") from exc
 
     return {
@@ -106,8 +154,8 @@ async def _forward_webhook(request: ExecutionRequest) -> dict[str, Any]:
         "kind": request.kind,
         "accepted": True,
         "delivery": {
-            "status_code": response.status_code,
-            "response_excerpt": response.text[:500],
+            "status_code": status_code,
+            "response_excerpt": response_excerpt,
             "idempotency_key": request.execution_id,
         },
         "processed_at": datetime.now(timezone.utc).isoformat(),
