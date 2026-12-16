@@ -68,7 +68,7 @@ The API creates an initial administrator on startup using `BOOTSTRAP_ADMIN_EMAIL
 
 1. Webhooks are validated against an integration secret when configured.
 2. PostgreSQL stores the execution and its payload together with an outbox record in one transaction. Duplicate event IDs are rejected. MongoDB receives a secondary payload snapshot after commit; PostgreSQL remains the source of truth.
-3. A worker dispatches pending outbox records to BullMQ. A stable job ID prevents duplicate queue entries if a dispatcher crashes between queue publication and marking the outbox row.
+3. A worker dispatches pending outbox records to BullMQ. A stable job ID prevents duplicate queue entries if a dispatcher crashes between queue publication and marking the outbox row. A periodic reconciliation pass requeues queued/retrying jobs and executions stuck in `running` for more than five minutes, helping recover from Redis data loss or worker crashes.
 4. The worker calls the authenticated FastAPI service and persists success, retry and failure state.
 5. Execution detail endpoints read the durable payload from PostgreSQL.
 
