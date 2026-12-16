@@ -5,10 +5,23 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 const { pool } = require('./db');
 const { connection } = require('./queue');
+const { RedisStore } = require('rate-limit-redis');
 const routes = require('./routes');
 
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many authentication attempts. Try again later.' } });
-const webhookLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false, message: { error: 'Webhook rate limit exceeded.' } });
+const redisStore = prefix => new RedisStore({
+  prefix,
+  sendCommand: (...args) => connection.call(...args)
+});
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false,
+  store: redisStore('rate-limit:auth:'),
+  message: { error: 'Too many authentication attempts. Try again later.' }
+});
+const webhookLimiter = rateLimit({
+  windowMs: 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false,
+  store: redisStore('rate-limit:webhooks:'),
+  message: { error: 'Webhook rate limit exceeded.' }
+});
 
 const app = express();
 app.use(helmet());
