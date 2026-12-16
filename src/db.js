@@ -50,6 +50,7 @@ async function initDb() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS executions_created_at_idx ON executions(created_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS executions_integration_event_idx ON executions(integration_id,event_id) WHERE event_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS audit_logs (
       id BIGSERIAL PRIMARY KEY,
       user_id UUID REFERENCES users(id) ON DELETE SET NULL,
