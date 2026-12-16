@@ -1,9 +1,42 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { requireScope, allow } = require('../src/auth');
+
+function invoke(middleware, user) {
+  const req = { user };
+  let statusCode = 200;
+  let body;
+  let nextCalled = false;
+  const res = { status(code) { statusCode = code; return this; }, json(value) { body = value; return this; } };
+  middleware(req, res, () => { nextCalled = true; });
+  return { statusCode, body, nextCalled };
+}
 
 test('runtime supports required platform primitives', () => {
   assert.equal(typeof fetch, 'function');
   assert.equal(typeof crypto.randomUUID, 'function');
   assert.equal(crypto.createHash('sha256').update('platform').digest('hex').length, 64);
+});
+
+test('read scope rejects API keys without read access', () => {
+  const result = invoke(requireScope('read'), { authType: 'api_key', scopes: ['write'] });
+  assert.equal(result.statusCode, 403);
+  assert.equal(result.nextCalled, false);
+});
+
+test('read scope accepts API keys with read access', () => {
+  const result = invoke(requireScope('read'), { authType: 'api_key', scopes: ['read'] });
+  assert.equal(result.nextCalled, true);
+});
+
+test('write operations reject API keys without write access', () => {
+  const result = invoke(allow('admin', 'operator'), { authType: 'api_key', role: 'operator', scopes: ['read'] });
+  assert.equal(result.statusCode, 403);
+  assert.equal(result.nextCalled, false);
+});
+
+test('JWT-authenticated operators are governed by role, not API key scopes', () => {
+  const result = invoke(allow('admin', 'operator'), { authType: 'jwt', role: 'operator' });
+  assert.equal(result.nextCalled, true);
 });
