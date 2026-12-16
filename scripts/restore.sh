@@ -22,7 +22,7 @@ docker compose up -d postgres mongo
 database_ready=false
 for attempt in $(seq 1 30); do
   if docker compose exec -T postgres pg_isready -U platform -d integration_platform >/dev/null 2>&1 &&
-     docker compose exec -T mongo sh -c 'mongosh --quiet --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand(\\"ping\\").ok"' >/dev/null 2>&1; then
+     docker compose exec -T mongo sh -c "mongosh --quiet --username \"\$MONGO_INITDB_ROOT_USERNAME\" --password \"\$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok'" >/dev/null 2>&1; then
     database_ready=true
     break
   fi
