@@ -42,6 +42,14 @@ test('rejects an encryption key reused as an application secret', () => {
   assert.throws(() => validateProductionConfig(validProductionEnv({ CONFIG_ENCRYPTION_KEY: 'a'.repeat(64) })), /must all be different/);
 });
 
+test('rejects a bootstrap password reused as the encryption key', () => {
+  const password = 'f'.repeat(64);
+  assert.throws(() => validateProductionConfig(validProductionEnv({
+    CONFIG_ENCRYPTION_KEY: password,
+    BOOTSTRAP_ADMIN_PASSWORD: password
+  })), /Bootstrap admin password must be different/);
+});
+
 test('does not impose production restrictions in development', () => {
   assert.doesNotThrow(() => validateProductionConfig({ NODE_ENV: 'development' }));
 });
