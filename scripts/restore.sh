@@ -19,6 +19,33 @@ if [[ "$confirmation" != "RESTORE" ]]; then
 fi
 
 docker compose up -d postgres mongo
+database_ready=false
+for attempt in $(seq 1 30); do
+  if docker compose exec -T postgres pg_isready -U platform -d integration_platform >/dev/null 2>&1 &&
+     docker compose exec -T mongo mongosh --quiet --eval 'db.adminCommand("ping").ok' 2>/dev/null | grep -q '^1
+restart_services() {
+  docker compose start api worker >/dev/null 2>&1 || true
+}
+trap restart_services EXIT
+
+echo "Restoring PostgreSQL..."
+docker compose exec -T postgres pg_restore --clean --if-exists --no-owner --exit-on-error -U platform -d integration_platform < "$backup_dir/postgres.dump"
+
+echo "Restoring MongoDB snapshots..."
+docker compose exec -T mongo mongorestore --drop --gzip --archive < "$backup_dir/mongo.archive.gz"
+
+echo "Database restore completed. API and worker will be restarted."
+; then
+    database_ready=true
+    break
+  fi
+  sleep 2
+done
+if [[ "$database_ready" != "true" ]]; then
+  echo "PostgreSQL and MongoDB did not become ready; restore aborted." >&2
+  exit 1
+fi
+
 docker compose stop api worker
 restart_services() {
   docker compose start api worker >/dev/null 2>&1 || true
