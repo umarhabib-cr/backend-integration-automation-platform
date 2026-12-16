@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const { connection, automationQueue } = require('./queue');
 const { pool, initDb } = require('./db');
 const { decryptJson } = require('./secrets');
+const { readJsonLimited } = require('./http');
 
 async function dispatchOutbox() {
   const client = await pool.connect();
@@ -85,7 +86,7 @@ async function start() {
         signal: AbortSignal.timeout(15000)
       });
       if (!response.ok) throw new Error(`Automation service returned HTTP ${response.status}`);
-      const result = await response.json();
+      const result = await readJsonLimited(response);
       await pool.query("UPDATE executions SET status='succeeded',result=$2,error=NULL,updated_at=NOW() WHERE id=$1", [executionId, JSON.stringify(result)]);
       return result;
     } catch (error) {
