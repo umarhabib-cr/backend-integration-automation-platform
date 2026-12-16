@@ -5,7 +5,7 @@ A self-hosted backend platform for registering integrations, receiving webhooks,
 ## Architecture
 
 - **Node.js + Express** — REST API, authentication, API keys, RBAC, webhook intake, orchestration.
-- **Python + FastAPI** — isolated automation execution service.
+- **Python + FastAPI** — isolated automation execution service with signed outbound webhook delivery.
 - **PostgreSQL** — users, API keys, integrations, execution records and a durable job outbox.
 - **MongoDB** — optional flexible payload snapshots for future provider adapters.
 - **Redis + BullMQ** — background queue, retries and delayed jobs.
@@ -75,10 +75,11 @@ This outbox pattern prevents accepted webhook events from being lost merely beca
 
 - Passwords use bcrypt; JWT secrets and service credentials are environment variables.
 - API keys are stored as one-way hashes, can be listed/revoked by an admin, and are checked against explicit read/write scopes.
-- Authentication endpoints and webhook intake have per-process in-memory rate limits. Use a shared Redis-backed limiter when running multiple API replicas.
+- Authentication and webhook rate limits use Redis, so limits are shared across API replicas.
 - Role checks and explicit API key scopes protect read and write operations.
 - Helmet, allowlisted CORS, request size limits and dependency-aware readiness checks are enabled.
-- The automation service is exposed only inside the Compose network.
+- The automation service is exposed only inside the Compose network. Outbound webhook targets must use HTTPS and an exact hostname in `OUTBOUND_ALLOWED_HOSTS`; redirects and IP-literal targets are rejected.
+- Integration signing secrets are encrypted in PostgreSQL with AES-256-GCM. Set `CONFIG_ENCRYPTION_KEY` to a unique 32-byte hexadecimal key (`openssl rand -hex 32`) and keep it backed up separately; losing it makes stored integration secrets unrecoverable.
 - In `NODE_ENV=production`, startup rejects placeholder/short JWT, service-token and database secrets, requires a strong bootstrap admin password, and requires an explicit CORS allowlist.
 - Never commit production secrets. Rotate all example credentials before deployment.
 - Configure TLS at a reverse proxy/load balancer for public deployments.
@@ -98,9 +99,9 @@ The API expects PostgreSQL, MongoDB and Redis. The worker must run as a separate
 
 ## Current scope and production checklist
 
-This repository is a backend foundation for generic webhook-triggered automations. It does not yet include a visual workflow builder, vendor-specific OAuth connectors, multi-tenant billing, a production secrets vault, or provider-specific side effects. The included FastAPI executor safely validates and summarizes payloads; it is not yet a live integration with third-party services.
+This repository provides a self-hosted backend for generic webhook-triggered automations, including an outbound webhook-forwarding adapter. It does not yet include a visual workflow builder, vendor-specific OAuth connectors (such as Shopify/Slack), multi-tenant billing, or a managed production secrets vault.
 
-Before critical public workloads, add provider-specific adapters with downstream idempotency keys, distributed rate limiting, metrics/alerts, TLS and secrets management, backup/restore rehearsals, and full staging end-to-end tests. A passing CI run is not a substitute for deployment validation.
+Outbound webhook receivers should honor the supplied `Idempotency-Key` and verify `X-Platform-Signature` using the integration signing secret. Before critical public workloads, add additional provider-specific OAuth adapters, metrics/alerts, TLS and external secret management, backup/restore rehearsals, and full staging end-to-end tests. A passing CI run is not a substitute for deployment validation.
 
 ## License
 
