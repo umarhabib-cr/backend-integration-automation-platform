@@ -71,7 +71,8 @@ This outbox pattern prevents accepted webhook events from being lost merely beca
 ## Security and operations
 
 - Passwords use bcrypt; JWT secrets and service credentials are environment variables.
-- API keys are stored as one-way hashes and can be revoked.
+- API keys are stored as one-way hashes, can be listed/revoked by an admin, and are checked against explicit read/write scopes.
+- Authentication endpoints and webhook intake have per-process in-memory rate limits. Use a shared Redis-backed limiter when running multiple API replicas.
 - Role checks and explicit API key scopes protect read and write operations.
 - Helmet, allowlisted CORS, request size limits and dependency-aware readiness checks are enabled.
 - The automation service is exposed only inside the Compose network.
