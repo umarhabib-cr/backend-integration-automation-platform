@@ -110,7 +110,7 @@ This outbox pattern prevents accepted webhook events from being lost merely beca
 
 ## Security and operations
 
-- Passwords use bcrypt; JWT secrets and service credentials are environment variables.
+- Passwords use bcrypt with a 72-byte UTF-8 maximum (enforced at registration, login, and bootstrap); JWT secrets and service credentials are environment variables.
 - API keys are stored as one-way hashes, can be listed/revoked by an admin, and are checked against explicit read/write scopes.
 - Authentication and webhook rate limits use Redis, so limits are shared across API replicas.
 - Role checks and explicit API key scopes protect read and write operations.
@@ -134,13 +134,13 @@ Run a backup while the Compose services are healthy:
 bash scripts/backup.sh
 ```
 
-Restore a backup (this replaces the current PostgreSQL and MongoDB data and asks for explicit confirmation):
+Restore a backup (this replaces the current PostgreSQL and MongoDB data and asks for explicit confirmation; if restore fails after services are stopped, the API and worker remain stopped so they cannot serve partially restored data):
 
 ```bash
 bash scripts/restore.sh backups/<backup-timestamp>
 ```
 
-The backup includes PostgreSQL's authoritative execution/outbox data and MongoDB payload snapshots. Redis queue state is reconstructed from pending/stale PostgreSQL executions by the worker. Keep the matching `CONFIG_ENCRYPTION_KEY` in a separate secure store; encrypted integration settings cannot be recovered without it.
+The backup directory is restricted to the current OS user (mode `700`), and its database archives/checksum file are mode `600`. The backup includes PostgreSQL's authoritative execution/outbox data and MongoDB payload snapshots. Redis queue state is reconstructed from pending/stale PostgreSQL executions by the worker. Keep the matching `CONFIG_ENCRYPTION_KEY` in a separate secure store; encrypted integration settings cannot be recovered without it.
 
 ## Development
 
