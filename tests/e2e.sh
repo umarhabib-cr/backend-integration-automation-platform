@@ -36,6 +36,21 @@ integration_response=$(curl -fsS -H "authorization: Bearer $token" -H 'content-t
 integration_id=$(jq -r '.integration.id // empty' <<<"$integration_response")
 test -n "$integration_id"
 
+forward_payload=$(jq -n '{name:"CI outbound webhook",kind:"webhook_forward",webhookSecret:"ci-forward-secret-123",config:{targetUrl:"https://hooks.example.com/ci",signingSecret:"ci-outbound-signing-secret-123456"}}')
+forward_response=$(curl -fsS -H "authorization: Bearer $token" -H 'content-type: application/json' -d "$forward_payload" "$BASE_URL/api/integrations")
+forward_id=$(jq -r '.integration.id // empty' <<<"$forward_response")
+test -n "$forward_id"
+if jq -e '.integration | has("config_encrypted") or has("config")' <<<"$forward_response" >/dev/null; then
+  echo "Integration response leaked private adapter configuration" >&2
+  exit 1
+fi
+stored_config=$(docker compose exec -T postgres psql -At -U platform -d integration_platform -c "SELECT config_encrypted FROM integrations WHERE id='$forward_id'")
+test -n "$stored_config"
+if grep -q 'ci-outbound-signing-secret-123456' <<<"$stored_config"; then
+  echo "Integration signing secret was stored in plaintext" >&2
+  exit 1
+fi
+
 wrong_secret_status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/webhooks/$integration_id" -H 'content-type: application/json' -H 'x-webhook-secret: incorrect-secret' -H 'x-event-id: ci-event-wrong-secret' -d '{"source":"ci"}')
 test "$wrong_secret_status" = "401"
 
