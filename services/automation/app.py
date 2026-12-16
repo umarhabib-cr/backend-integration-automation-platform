@@ -29,10 +29,15 @@ async def enforce_request_size(request: Request, call_next):
                 return JSONResponse(status_code=413, content={"detail": "Request body exceeds 1 MiB"})
         except ValueError:
             return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
-    body = await request.body()
-    if len(body) > MAX_REQUEST_BYTES:
-        return JSONResponse(status_code=413, content={"detail": "Request body exceeds 1 MiB"})
-    # Replay the already bounded body to FastAPI's normal request parser.
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_REQUEST_BYTES:
+            return JSONResponse(status_code=413, content={"detail": "Request body exceeds 1 MiB"})
+        chunks.append(chunk)
+    body = b"".join(chunks)
+    # Replay the bounded body to FastAPI's normal request parser.
     async def receive():
         return {"type": "http.request", "body": body, "more_body": False}
     request._receive = receive
