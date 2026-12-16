@@ -10,3 +10,4 @@ venv/
 coverage/
 dist/
 .DS_Store
+backups/
