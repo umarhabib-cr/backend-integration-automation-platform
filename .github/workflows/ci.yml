@@ -53,6 +53,18 @@ jobs:
           docker compose ps
           docker compose logs --no-color
           exit 1
+      - name: Start Caddy and verify HTTPS reverse proxy
+        run: |
+          docker compose --profile production up -d caddy
+          for attempt in $(seq 1 30); do
+            if curl -kfsS https://localhost/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose ps
+          docker compose logs --no-color caddy api
+          exit 1
       - name: Inspect bootstrap administrator seed
         run: docker compose exec -T postgres psql -U platform -d integration_platform -c "SELECT email, role FROM users;"
       - name: Verify authentication, webhook security, idempotency and worker execution
