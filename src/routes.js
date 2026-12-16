@@ -84,7 +84,7 @@ router.get('/me', authenticate, requireScope('read'), (req, res) => res.json({ u
 router.post('/keys', authenticate, allow('admin'), requireScope('write'), async (req, res, next) => {
   try {
     const input = keySchema.parse(req.body);
-    const raw = `iap_${crypto.randomBytes(32).toString('hex')}`;
+    const raw = `${process.env.API_KEY_PREFIX || 'iap_'}${crypto.randomBytes(32).toString('hex')}`;
     const result = await pool.query('INSERT INTO api_keys(id,user_id,name,key_hash,scopes) VALUES($1,$2,$3,$4,$5) RETURNING id,name,scopes,created_at', [id(), req.user.sub || req.user.id, input.name || 'API key', hash(raw), input.scopes || ['read','write']]);
     await pool.query('INSERT INTO audit_logs(user_id,action,resource) VALUES($1,$2,$3)', [req.user.sub || req.user.id, 'api_key.created', result.rows[0].id]);
     res.status(201).json({ key: raw, metadata: result.rows[0], warning: 'Copy this key now; it cannot be retrieved later.' });
