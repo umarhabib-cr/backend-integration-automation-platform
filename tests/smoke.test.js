@@ -59,6 +59,22 @@ test('JWT-authenticated operators are governed by role, not API key scopes', () 
 });
 
 
+test('JWT tokens are signed with HS256 and reject other algorithms', async () => {
+  const jwt = require('jsonwebtoken');
+  process.env.JWT_SECRET = 'test-only-secret-that-is-long-enough';
+  const user = { id: '00000000-0000-4000-8000-000000000001', role: 'operator', email: 'test@example.com' };
+  const valid = signToken(user);
+  assert.equal(jwt.decode(valid, { complete: true }).header.alg, 'HS256');
+  const invalid = jwt.sign({ sub: user.id, role: user.role, email: user.email }, process.env.JWT_SECRET, { algorithm: 'HS384' });
+  const req = { get: name => name === 'authorization' ? 'Bearer ' + invalid : undefined };
+  let statusCode = 200;
+  let nextCalled = false;
+  const res = { status(code) { statusCode = code; return this; }, json() { return this; } };
+  await authenticate(req, res, () => { nextCalled = true; });
+  assert.equal(statusCode, 401);
+  assert.equal(nextCalled, false);
+});
+
 test('Bearer JWT authentication strips the authorization scheme', async () => {
   process.env.JWT_SECRET = 'test-only-secret-that-is-long-enough';
   const token = signToken({ id: '00000000-0000-4000-8000-000000000001', role: 'operator', email: 'test@example.com' });
