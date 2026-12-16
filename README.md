@@ -43,6 +43,21 @@ Services:
 
 The API creates an initial administrator on startup using `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Set a unique strong password before first startup. Existing accounts are not silently promoted on later startups.
 
+## Production HTTPS deployment
+
+The optional production Compose profile adds Caddy as a public reverse proxy. Caddy obtains and renews HTTPS certificates automatically; the API port is bound to loopback so public traffic enters through Caddy.
+
+1. Point the domain's DNS A/AAAA records to the server and allow inbound TCP ports 80 and 443 (plus UDP 443 for HTTP/3).
+2. Copy .env.example to .env and run node scripts/generate-secrets.js **before creating production data**. Keep the generated CONFIG_ENCRYPTION_KEY backed up separately.
+3. Set NODE_ENV=production, DOMAIN to the exact public hostname, CORS_ORIGIN to its exact HTTPS origin (for example, https://app.example.com), and set a unique bootstrap admin password of 16–72 UTF-8 bytes.
+4. Start the stack with:
+
+    docker compose --profile production up --build -d
+    docker compose ps
+    docker compose logs -f caddy
+
+Caddy will not obtain a public certificate until DNS points to this server and the required ports are reachable. For local development, omit --profile production and use http://localhost:3000. The production profile is a deployment template; it does not provision a VPS, DNS records, firewall rules, or external secret storage.
+
 ## Authentication and authorization
 
 - `POST /api/auth/register` creates a standard viewer account.
