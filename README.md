@@ -7,7 +7,7 @@ A self-hosted backend platform for registering integrations, receiving webhooks,
 - **Node.js + Express** — REST API, authentication, API keys, RBAC, webhook intake, orchestration.
 - **Python + FastAPI** — isolated automation execution service with signed outbound webhook delivery.
 - **PostgreSQL** — users, API keys, integrations, execution records and a durable job outbox.
-- **MongoDB** — optional flexible payload snapshots for future provider adapters.
+- **MongoDB** — secondary payload snapshots; PostgreSQL remains the source of truth.
 - **Redis + BullMQ** — background queue, retries and delayed jobs.
 - **Docker Compose** — local/self-hosted deployment.
 - **GitHub Actions** — CI validation.
