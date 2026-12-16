@@ -54,3 +54,24 @@ test('Bearer JWT authentication strips the authorization scheme', async () => {
   assert.equal(nextCalled, true);
   assert.equal(req.user.role, 'operator');
 });
+
+test('production startup rejects weak placeholder secrets before connecting to services', () => {
+  const { spawnSync } = require('node:child_process');
+  const result = spawnSync(process.execPath, ['src/server.js'], {
+    cwd: require('node:path').resolve(__dirname, '..'),
+    encoding: 'utf8',
+    timeout: 5000,
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      JWT_SECRET: 'short',
+      AUTOMATION_SERVICE_TOKEN: 'a'.repeat(40),
+      POSTGRES_PASSWORD: 'b'.repeat(40),
+      BOOTSTRAP_ADMIN_EMAIL: 'admin@example.com',
+      BOOTSTRAP_ADMIN_PASSWORD: 'Strong-Test-Password-123!',
+      CORS_ORIGIN: 'https://app.example.com'
+    }
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /JWT_SECRET must be a unique production secret/);
+});
