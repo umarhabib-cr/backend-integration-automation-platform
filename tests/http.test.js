@@ -18,7 +18,7 @@ test('rejects a response that exceeds the cap while streaming', async () => {
     }
   });
   const response = new Response(body);
-  await assert.rejects(readJsonLimited(response, 6), /exceeds 1 MiB/);
+  await assert.rejects(readJsonLimited(response, 6), /exceeds 6 bytes/);
 });
 
 test('rejects an oversized response from its content-length header', async () => {
@@ -27,6 +27,6 @@ test('rejects an oversized response from its content-length header', async () =>
     headers: { get: name => name === 'content-length' ? '9' : null },
     body: { cancel: async () => { cancelled = true; } }
   };
-  await assert.rejects(readJsonLimited(response, 8), /exceeds 1 MiB/);
+  await assert.rejects(readJsonLimited(response, 8), /exceeds 6 bytes/);
   assert.equal(cancelled, true);
 });
