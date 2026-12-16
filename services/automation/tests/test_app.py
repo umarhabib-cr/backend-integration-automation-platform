@@ -20,6 +20,13 @@ def service_token(monkeypatch):
     monkeypatch.setenv("SERVICE_TOKEN", TOKEN)
 
 
+@pytest.fixture
+def public_dns(monkeypatch):
+    async def resolve(_host):
+        return ["93.184.216.34"]
+    monkeypatch.setattr(automation, "_resolve_host", resolve)
+
+
 def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
@@ -39,7 +46,7 @@ def test_generic_execution_returns_normalized_summary():
     assert response.json()["payload_keys"] == ["customer"]
 
 
-def test_webhook_forward_sends_signed_idempotent_request(monkeypatch):
+def test_webhook_forward_sends_signed_idempotent_request(monkeypatch, public_dns):
     monkeypatch.setenv("OUTBOUND_ALLOWED_HOSTS", "hooks.example.com")
     calls = {}
 
@@ -74,6 +81,7 @@ def test_webhook_forward_sends_signed_idempotent_request(monkeypatch):
         json.dumps(payload, separators=(",", ":"), sort_keys=True).encode(), hashlib.sha256).hexdigest()
     assert calls["headers"]["x-platform-signature"] == f"sha256={expected}"
     assert calls["client_options"]["follow_redirects"] is False
+    assert calls["client_options"]["trust_env"] is False
 
 
 @pytest.mark.parametrize("target", [
@@ -88,5 +96,32 @@ def test_webhook_forward_blocks_unsafe_targets(monkeypatch, target):
         "execution_id": "execution-123", "integration_id": "integration-456",
         "kind": "webhook_forward", "payload": {},
         "config": {"targetUrl": target, "signingSecret": "a-very-long-test-signing-secret"},
+    })
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "169.254.169.254", "::1"])
+def test_webhook_forward_blocks_private_and_link_local_dns_results(monkeypatch, address):
+    monkeypatch.setenv("OUTBOUND_ALLOWED_HOSTS", "hooks.example.com")
+    async def resolve(_host):
+        return [address]
+    monkeypatch.setattr(automation, "_resolve_host", resolve)
+    response = client.post("/execute", headers={"x-service-token": TOKEN}, json={
+        "execution_id": "execution-ssrf", "integration_id": "integration-456",
+        "kind": "webhook_forward", "payload": {},
+        "config": {"targetUrl": "https://hooks.example.com/events", "signingSecret": "a-very-long-test-signing-secret"},
+    })
+    assert response.status_code == 400
+
+
+def test_webhook_forward_rejects_mixed_public_and_private_dns(monkeypatch):
+    monkeypatch.setenv("OUTBOUND_ALLOWED_HOSTS", "hooks.example.com")
+    async def resolve(_host):
+        return ["93.184.216.34", "10.0.0.5"]
+    monkeypatch.setattr(automation, "_resolve_host", resolve)
+    response = client.post("/execute", headers={"x-service-token": TOKEN}, json={
+        "execution_id": "execution-mixed-dns", "integration_id": "integration-456",
+        "kind": "webhook_forward", "payload": {},
+        "config": {"targetUrl": "https://hooks.example.com/events", "signingSecret": "a-very-long-test-signing-secret"},
     })
     assert response.status_code == 400
