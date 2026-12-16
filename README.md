@@ -89,6 +89,22 @@ This outbox pattern prevents accepted webhook events from being lost merely beca
 - Back up PostgreSQL and MongoDB separately and test restores.
 - For multi-replica deployments, use a shared rate limiter, centralized structured logging, metrics, and external secret management.
 
+## Backups and restore
+
+Run a backup while the Compose services are healthy:
+
+```bash
+bash scripts/backup.sh
+```
+
+Restore a backup (this replaces the current PostgreSQL and MongoDB data and asks for explicit confirmation):
+
+```bash
+bash scripts/restore.sh backups/<backup-timestamp>
+```
+
+The backup includes PostgreSQL's authoritative execution/outbox data and MongoDB payload snapshots. Redis queue state is reconstructed from pending/stale PostgreSQL executions by the worker. Keep the matching `CONFIG_ENCRYPTION_KEY` in a separate secure store; encrypted integration settings cannot be recovered without it.
+
 ## Development
 
 ```bash
