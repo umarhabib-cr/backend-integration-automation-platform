@@ -7,6 +7,7 @@ const { pool } = require('./db');
 const { connection } = require('./queue');
 const { RedisStore } = require('rate-limit-redis');
 const routes = require('./routes');
+const { handleApiError } = require('./errors');
 
 const redisStore = prefix => new RedisStore({
   prefix,
@@ -38,10 +39,5 @@ app.get('/health', async (req, res) => {
 app.use('/api/auth', authLimiter);
 app.use('/api/webhooks', webhookLimiter);
 app.use('/api', routes);
-app.use((err, req, res, next) => {
-  if (err.name === 'ZodError') return res.status(400).json({ error: 'Validation failed', details: err.issues });
-  if (err.code === '23505') return res.status(409).json({ error: 'A record with that value already exists' });
-  console.error(err);
-  res.status(500).json({ error: 'Internal server error' });
-});
+app.use(handleApiError);
 module.exports = app;
