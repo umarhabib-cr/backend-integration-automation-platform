@@ -1,8 +1,10 @@
+import asyncio
 import hashlib
 import hmac
 import ipaddress
 import json
 import os
+import socket
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -11,7 +13,7 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="Automation Execution Service", version="1.1.0")
+app = FastAPI(title="Automation Execution Service", version="1.2.0")
 
 
 class ExecutionRequest(BaseModel):
@@ -27,17 +29,28 @@ def health():
     return {"status": "ok", "service": "automation", "timestamp": datetime.now(timezone.utc).isoformat()}
 
 
-def _validated_target(target: str) -> str:
-    parsed = urlparse(target)
-    host = (parsed.hostname or "").lower().rstrip(".")
+async def _resolve_host(host: str) -> list[str]:
+    loop = asyncio.get_running_loop()
+    records = await loop.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    return list({record[4][0] for record in records})
+
+
+async def _validated_target(target: str) -> str:
+    try:
+        parsed = urlparse(target)
+        host = (parsed.hostname or "").encode("idna").decode("ascii").lower().rstrip(".")
+        port = parsed.port
+    except (UnicodeError, ValueError):
+        raise HTTPException(status_code=400, detail="Outbound target URL is invalid")
+
     allowed = {
-        item.strip().lower().rstrip(".")
+        item.strip().encode("idna").decode("ascii").lower().rstrip(".")
         for item in os.getenv("OUTBOUND_ALLOWED_HOSTS", "").split(",")
         if item.strip()
     }
     if (
         parsed.scheme != "https" or not host or parsed.username or parsed.password
-        or parsed.port not in (None, 443) or host not in allowed
+        or port not in (None, 443) or host not in allowed
     ):
         raise HTTPException(status_code=400, detail="Outbound target is not permitted")
     try:
@@ -46,6 +59,19 @@ def _validated_target(target: str) -> str:
         pass
     else:
         raise HTTPException(status_code=400, detail="IP literal outbound targets are not permitted")
+
+    try:
+        addresses = await _resolve_host(host)
+    except (OSError, socket.gaierror) as exc:
+        raise HTTPException(status_code=502, detail="Outbound target hostname could not be resolved") from exc
+    if not addresses:
+        raise HTTPException(status_code=502, detail="Outbound target hostname has no address records")
+    try:
+        resolved = [ipaddress.ip_address(address) for address in addresses]
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Outbound target resolved to an invalid address") from exc
+    if any(not address.is_global for address in resolved):
+        raise HTTPException(status_code=400, detail="Outbound target resolves to a non-public network address")
     return target
 
 
@@ -56,7 +82,7 @@ async def _forward_webhook(request: ExecutionRequest) -> dict[str, Any]:
     if not isinstance(target, str) or not isinstance(secret, str) or len(secret) < 24:
         raise HTTPException(status_code=400, detail="Webhook forwarding configuration is incomplete")
 
-    target = _validated_target(target)
+    target = await _validated_target(target)
     body = json.dumps(request.payload, separators=(",", ":"), sort_keys=True).encode()
     signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     headers = {
@@ -66,7 +92,7 @@ async def _forward_webhook(request: ExecutionRequest) -> dict[str, Any]:
         "x-platform-signature": f"sha256={signature}",
     }
     try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, trust_env=False) as client:
             response = await client.post(target, content=body, headers=headers)
             response.raise_for_status()
     except httpx.HTTPStatusError as exc:
