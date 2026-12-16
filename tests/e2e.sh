@@ -51,7 +51,9 @@ for attempt in $(seq 1 45); do
   execution=$(curl -fsS -H "authorization: Bearer $token" "$BASE_URL/api/executions/$execution_id")
   status=$(jq -r '.execution.status // empty' <<<"$execution")
   if [ "$status" = "succeeded" ]; then
-    echo "End-to-end webhook execution succeeded: $execution_id"
+    audit_logs=$(curl -fsS -H "authorization: Bearer $token" "$BASE_URL/api/audit-logs")
+    jq -e '([.auditLogs[].action] | index("api_key.created") != null and index("api_key.revoked") != null and index("integration.created") != null)' <<<"$audit_logs" >/dev/null
+    echo "End-to-end webhook execution and administrative audit trail succeeded: $execution_id"
     exit 0
   fi
   if [ "$status" = "failed" ]; then
