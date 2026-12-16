@@ -24,6 +24,10 @@ async function authenticate(req, res, next) {
 
 const allow = (...roles) => (req, res, next) => {
   if (!req.user || !roles.includes(req.user.role)) return res.status(403).json({ error: 'Insufficient permissions' });
+  // API keys are additionally constrained by their explicitly granted scopes.
+  if (req.user.scopes && roles.some(role => role === 'admin' || role === 'operator') && !req.user.scopes.includes('write')) {
+    return res.status(403).json({ error: 'API key is missing the write scope' });
+  }
   next();
 };
 
