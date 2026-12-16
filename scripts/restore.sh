@@ -22,7 +22,7 @@ docker compose up -d postgres mongo
 database_ready=false
 for attempt in $(seq 1 30); do
   if docker compose exec -T postgres pg_isready -U platform -d integration_platform >/dev/null 2>&1 &&
-     docker compose exec -T mongo mongosh --quiet --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval 'db.adminCommand("ping").ok' 2>/dev/null | grep -q '^1$'; then
+     docker compose exec -T mongo sh -c 'mongosh --quiet --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand(\\"ping\\").ok"' >/dev/null 2>&1; then
     database_ready=true
     break
   fi
@@ -43,6 +43,6 @@ echo "Restoring PostgreSQL..."
 docker compose exec -T postgres pg_restore --clean --if-exists --no-owner --exit-on-error -U platform -d integration_platform < "$backup_dir/postgres.dump"
 
 echo "Restoring MongoDB snapshots..."
-docker compose exec -T mongo mongorestore --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --drop --gzip --archive < "$backup_dir/mongo.archive.gz"
+docker compose exec -T mongo sh -c 'mongorestore --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --drop --gzip --archive' < "$backup_dir/mongo.archive.gz"
 
 echo "Database restore completed. API and worker will be restarted."
