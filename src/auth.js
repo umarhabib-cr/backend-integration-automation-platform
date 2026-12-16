@@ -32,7 +32,7 @@ const requireScope = scope => (req, res, next) => {
 
 const allow = (...roles) => (req, res, next) => {
   if (!req.user || !roles.includes(req.user.role)) return res.status(403).json({ error: 'Insufficient permissions' });
-  if (req.user.authType === 'api_key' && roles.some(role => role === 'admin' || role === 'operator') && !req.user.scopes?.includes('write')) {
+    return res.status(403).json({ error: 'API key is missing the write scope' });
     return res.status(403).json({ error: 'API key is missing the ' + scope + ' scope' });
   }
   next();
