@@ -17,6 +17,8 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - run: npm run lint
       - run: npm test
+      - name: Validate operational scripts
+        run: bash -n scripts/backup.sh scripts/restore.sh tests/e2e.sh
   python:
     runs-on: ubuntu-latest
     steps:
