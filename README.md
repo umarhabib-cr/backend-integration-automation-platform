@@ -36,10 +36,10 @@ docker compose ps
 
 Services:
 - API: http://localhost:3000
-- Automation service: http://localhost:8000 (internal to the Compose network)
+- Automation service: http://automation:8000 (internal Compose network only; not published to the host)
 - API readiness: http://localhost:3000/health
-- Automation health: http://localhost:8000/health
-- OpenAPI docs: http://localhost:8000/docs
+- Automation health: http://automation:8000/health (from another Compose container)
+- OpenAPI docs: http://automation:8000/docs (from another Compose container; the automation port is intentionally not public)
 
 The API creates an initial administrator on startup using `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Set a unique strong password before first startup. Existing accounts are not silently promoted on later startups.
 
