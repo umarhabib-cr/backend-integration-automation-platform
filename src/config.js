@@ -19,8 +19,8 @@ function validateProductionConfig(env = process.env) {
   if (!env.BOOTSTRAP_ADMIN_EMAIL || !env.BOOTSTRAP_ADMIN_PASSWORD || env.BOOTSTRAP_ADMIN_PASSWORD.length < 16) {
     throw new Error('Production bootstrap admin email and a password of at least 16 characters are required');
   }
-  if (secrets.some(([, value]) => value === env.BOOTSTRAP_ADMIN_PASSWORD)) {
-    throw new Error('Bootstrap admin password must be different from all service and database secrets');
+  if ([...secrets.map(([, value]) => value), env.CONFIG_ENCRYPTION_KEY].includes(env.BOOTSTRAP_ADMIN_PASSWORD)) {
+    throw new Error('Bootstrap admin password must be different from all application, database and encryption secrets');
   }
   if (!/^[a-f0-9]{64}$/i.test(env.CONFIG_ENCRYPTION_KEY || '')) {
     throw new Error('CONFIG_ENCRYPTION_KEY must be a 32-byte hexadecimal key in production');
