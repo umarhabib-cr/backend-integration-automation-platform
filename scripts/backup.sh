@@ -14,7 +14,7 @@ echo "Backing up PostgreSQL..."
 docker compose exec -T postgres pg_dump -U platform -d integration_platform -Fc > "$backup_dir/postgres.dump"
 
 echo "Backing up MongoDB payload snapshots..."
-docker compose exec -T mongo mongodump --db integration_platform --archive --gzip > "$backup_dir/mongo.archive.gz"
+docker compose exec -T mongo mongodump --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db integration_platform --archive --gzip > "$backup_dir/mongo.archive.gz"
 
 (
   cd "$backup_dir"
