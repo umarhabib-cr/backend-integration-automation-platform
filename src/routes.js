@@ -46,6 +46,30 @@ router.post('/auth/login', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+router.get('/users', authenticate, allow('admin'), async (req, res) => {
+  const result = await pool.query('SELECT id,email,role,created_at FROM users ORDER BY created_at DESC LIMIT 200');
+  res.json({ users: result.rows });
+});
+
+router.patch('/users/:id/role', authenticate, allow('admin'), async (req, res, next) => {
+  try {
+    const input = z.object({ role: z.enum(['admin', 'operator', 'viewer']) }).strict().parse(req.body);
+    if ((req.user.sub || req.user.id) === req.params.id && input.role !== 'admin') {
+      return res.status(400).json({ error: 'Administrators cannot remove their own admin role' });
+    }
+    const result = await pool.query(
+      'UPDATE users SET role=$1 WHERE id=$2 RETURNING id,email,role,created_at',
+      [input.role, req.params.id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'User not found' });
+    await pool.query(
+      'INSERT INTO audit_logs(user_id,action,resource) VALUES($1,$2,$3)',
+      [req.user.sub || req.user.id, 'user.role_changed', result.rows[0].id]
+    );
+    res.json({ user: result.rows[0] });
+  } catch (error) { next(error); }
+});
+
 router.get('/me', authenticate, requireScope('read'), (req, res) => res.json({ user: req.user }));
 
 router.post('/keys', authenticate, allow('admin'), async (req, res, next) => {
