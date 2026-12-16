@@ -10,10 +10,33 @@ from typing import Any
 from urllib.parse import urlparse
 
 import aiohttp
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
+from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+MAX_REQUEST_BYTES = 1024 * 1024
+
+
 app = FastAPI(title="Automation Execution Service", version="1.2.0")
+
+
+@app.middleware("http")
+async def enforce_request_size(request: Request, call_next):
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_REQUEST_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Request body exceeds 1 MiB"})
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
+    body = await request.body()
+    if len(body) > MAX_REQUEST_BYTES:
+        return JSONResponse(status_code=413, content={"detail": "Request body exceeds 1 MiB"})
+    # Replay the already bounded body to FastAPI's normal request parser.
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+    request._receive = receive
+    return await call_next(request)
 
 
 class ExecutionRequest(BaseModel):
