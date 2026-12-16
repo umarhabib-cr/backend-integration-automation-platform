@@ -46,12 +46,12 @@ router.post('/auth/login', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/users', authenticate, allow('admin'), async (req, res) => {
+router.get('/users', authenticate, allow('admin'), requireScope('read'), async (req, res) => {
   const result = await pool.query('SELECT id,email,role,created_at FROM users ORDER BY created_at DESC LIMIT 200');
   res.json({ users: result.rows });
 });
 
-router.patch('/users/:id/role', authenticate, allow('admin'), async (req, res, next) => {
+router.patch('/users/:id/role', authenticate, allow('admin'), requireScope('write'), async (req, res, next) => {
   try {
     const input = z.object({ role: z.enum(['admin', 'operator', 'viewer']) }).strict().parse(req.body);
     if ((req.user.sub || req.user.id) === req.params.id && input.role !== 'admin') {
@@ -72,7 +72,7 @@ router.patch('/users/:id/role', authenticate, allow('admin'), async (req, res, n
 
 router.get('/me', authenticate, requireScope('read'), (req, res) => res.json({ user: req.user }));
 
-router.post('/keys', authenticate, allow('admin'), async (req, res, next) => {
+router.post('/keys', authenticate, allow('admin'), requireScope('write'), async (req, res, next) => {
   try {
     const input = keySchema.parse(req.body);
     const raw = `iap_${crypto.randomBytes(32).toString('hex')}`;
@@ -82,17 +82,17 @@ router.post('/keys', authenticate, allow('admin'), async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/audit-logs', authenticate, allow('admin'), async (req, res) => {
+router.get('/audit-logs', authenticate, allow('admin'), requireScope('read'), async (req, res) => {
   const result = await pool.query('SELECT id,action,resource,created_at FROM audit_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100', [req.user.sub || req.user.id]);
   res.json({ auditLogs: result.rows });
 });
 
-router.get('/keys', authenticate, allow('admin'), async (req, res) => {
+router.get('/keys', authenticate, allow('admin'), requireScope('read'), async (req, res) => {
   const result = await pool.query('SELECT id,name,scopes,created_at,revoked_at FROM api_keys WHERE user_id=$1 ORDER BY created_at DESC', [req.user.sub || req.user.id]);
   res.json({ keys: result.rows });
 });
 
-router.delete('/keys/:id', authenticate, allow('admin'), async (req, res) => {
+router.delete('/keys/:id', authenticate, allow('admin'), requireScope('write'), async (req, res) => {
   const result = await pool.query('UPDATE api_keys SET revoked_at=NOW() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL RETURNING id', [req.params.id, req.user.sub || req.user.id]);
   if (!result.rowCount) return res.status(404).json({ error: 'API key not found or already revoked' });
   await pool.query('INSERT INTO audit_logs(user_id,action,resource) VALUES($1,$2,$3)', [req.user.sub || req.user.id, 'api_key.revoked', result.rows[0].id]);
@@ -104,7 +104,7 @@ router.get('/integrations', authenticate, requireScope('read'), async (req, res)
   res.json({ integrations: result.rows });
 });
 
-router.patch('/integrations/:id', authenticate, allow('admin','operator'), async (req, res, next) => {
+router.patch('/integrations/:id', authenticate, allow('admin','operator'), requireScope('write'), async (req, res, next) => {
   try {
     const input = z.object({ enabled: z.boolean() }).strict().parse(req.body);
     const result = await pool.query(
@@ -120,7 +120,7 @@ router.patch('/integrations/:id', authenticate, allow('admin','operator'), async
   } catch (error) { next(error); }
 });
 
-router.post('/integrations', authenticate, allow('admin','operator'), async (req, res, next) => {
+router.post('/integrations', authenticate, allow('admin','operator'), requireScope('write'), async (req, res, next) => {
   try {
     const input = integrationSchema.parse(req.body);
     let encryptedConfig = null;
@@ -180,7 +180,7 @@ router.post('/webhooks/:integrationId', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.post('/automations/:integrationId/run', authenticate, allow('admin','operator'), async (req, res, next) => {
+router.post('/automations/:integrationId/run', authenticate, allow('admin','operator'), requireScope('write'), async (req, res, next) => {
   try {
     const result = await pool.query('SELECT * FROM integrations WHERE id=$1 AND owner_id=$2 AND enabled=TRUE', [req.params.integrationId, req.user.sub || req.user.id]);
     if (!result.rowCount) return res.status(404).json({ error: 'Integration not found' });
