@@ -1,10 +1,14 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const helmet = require('helmet');
 const cors = require('cors');
 const mongoose = require('mongoose');
 const { pool } = require('./db');
 const { connection } = require('./queue');
 const routes = require('./routes');
+
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many authentication attempts. Try again later.' } });
+const webhookLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false, message: { error: 'Webhook rate limit exceeded.' } });
 
 const app = express();
 app.use(helmet());
@@ -18,6 +22,8 @@ app.get('/health', async (req, res) => {
   const healthy = Object.values(checks).every(value => value === 'ok');
   res.status(healthy ? 200 : 503).json({ status: healthy ? 'ok' : 'degraded', service: 'api', checks, timestamp: new Date().toISOString() });
 });
+app.use('/api/auth', authLimiter);
+app.use('/api/webhooks', webhookLimiter);
 app.use('/api', routes);
 app.use((err, req, res, next) => {
   if (err.name === 'ZodError') return res.status(400).json({ error: 'Validation failed', details: err.issues });
