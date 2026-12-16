@@ -17,7 +17,12 @@ async function authenticate(req, res, next) {
     }
     const token = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
     if (!token) return res.status(401).json({ error: 'Authentication required' });
-    const claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    let claims;
+    try {
+      claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    } catch {
+      return res.status(401).json({ error: 'Invalid or expired credentials' });
+    }
     if (!claims.sub) return res.status(401).json({ error: 'Invalid or expired credentials' });
     const result = await pool.query('SELECT id,email,role FROM users WHERE id=$1', [claims.sub]);
     if (!result.rowCount) return res.status(401).json({ error: 'Invalid or expired credentials' });
@@ -29,7 +34,7 @@ async function authenticate(req, res, next) {
       authType: 'jwt'
     };
     next();
-  } catch { res.status(401).json({ error: 'Invalid or expired credentials' }); }
+  } catch (error) { next(error); }
 }
 
 const requireScope = scope => (req, res, next) => {
