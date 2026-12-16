@@ -19,7 +19,10 @@ operator_payload=$(jq -n '{email:"operator-ci@example.com",password:"Strong-Oper
 register_response=$(curl -fsS -H 'content-type: application/json' -d "$operator_payload" "$BASE_URL/api/auth/register")
 operator_id=$(jq -r '.user.id // empty' <<<"$register_response")
 test -n "$operator_id"
-viewer_write_status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/integrations" -H "authorization: Bearer $(jq -r '.token // empty' <<<"$(curl -fsS -H 'content-type: application/json' -d "$operator_payload" "$BASE_URL/api/auth/login")")" -H 'content-type: application/json' -d '{"name":"Viewer forbidden","kind":"generic"}')
+viewer_login=$(curl -fsS -H 'content-type: application/json' -d "$operator_payload" "$BASE_URL/api/auth/login")
+viewer_token=$(jq -r '.token // empty' <<<"$viewer_login")
+test -n "$viewer_token"
+viewer_write_status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/integrations" -H "authorization: Bearer $viewer_token" -H 'content-type: application/json' -d '{"name":"Viewer forbidden","kind":"generic"}')
 test "$viewer_write_status" = "403"
 role_status=$(curl -sS -o /tmp/role-response.json -w '%{http_code}' -X PATCH "$BASE_URL/api/users/$operator_id/role" -H "authorization: Bearer $token" -H 'content-type: application/json' -d '{"role":"operator"}')
 test "$role_status" = "200"
@@ -28,7 +31,8 @@ operator_token=$(jq -r '.token // empty' <<<"$operator_login")
 test -n "$operator_token"
 operator_write_status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/integrations" -H "authorization: Bearer $operator_token" -H 'content-type: application/json' -d '{"name":"Operator integration","kind":"generic"}')
 test "$operator_write_status" = "201"
-self_demotion_status=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$BASE_URL/api/users/$(jq -r '.user.id' <<<"$login_body")/role" -H "authorization: Bearer $token" -H 'content-type: application/json' -d '{"role":"viewer"}')
+admin_id=$(jq -r '.user.id' <<<"$login_body")
+self_demotion_status=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$BASE_URL/api/users/$admin_id/role" -H "authorization: Bearer $token" -H 'content-type: application/json' -d '{"role":"viewer"}')
 test "$self_demotion_status" = "400"
 
 key_payload=$(jq -n '{name:"CI read-only key",scopes:["read"]}')
