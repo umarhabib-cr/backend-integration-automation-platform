@@ -43,6 +43,12 @@ async function reconcileExecutions() {
       OR (e.status='running' AND e.updated_at < NOW() - INTERVAL '5 minutes')
     ORDER BY e.created_at LIMIT 25`);
   for (const row of result.rows) {
+    const existingJob = await automationQueue.getJob(row.id);
+    if (existingJob) {
+      const state = await existingJob.getState();
+      if (state === 'completed' || state === 'failed') await existingJob.remove();
+      else continue;
+    }
     await automationQueue.add('execute', {
       executionId: row.id,
       integrationId: row.integration_id,
