@@ -10,6 +10,10 @@ function validProductionEnv(overrides = {}) {
     POSTGRES_PASSWORD: 'c'.repeat(64),
     MONGO_ROOT_PASSWORD: 'd'.repeat(64),
     REDIS_PASSWORD: 'e'.repeat(64),
+    DATABASE_URL: 'postgres://platform:' + 'c'.repeat(64) + '@postgres:5432/integration_platform',
+    MONGO_ROOT_USERNAME: 'platform',
+    MONGODB_URI: 'mongodb://platform:' + 'd'.repeat(64) + '@mongo:27017/integration_platform?authSource=admin',
+    REDIS_URL: 'redis://:' + 'e'.repeat(64) + '@redis:6379',
     BOOTSTRAP_ADMIN_EMAIL: 'admin@example.com',
     BOOTSTRAP_ADMIN_PASSWORD: 'Strong-Admin-Password-123!',
     CONFIG_ENCRYPTION_KEY: 'f'.repeat(64),
@@ -32,6 +36,12 @@ test('rejects non-HTTPS production CORS origins', () => {
 
 test('rejects production CORS origins containing paths', () => {
   assert.throws(() => validateProductionConfig(validProductionEnv({ CORS_ORIGIN: 'https://app.example.com/dashboard' })), /exact HTTPS origin/);
+});
+
+test('rejects mismatched database connection credentials', () => {
+  assert.throws(() => validateProductionConfig(validProductionEnv({
+    REDIS_URL: 'redis://:wrong-password@redis:6379'
+  })), /connection strings do not match/);
 });
 
 test('rejects reused application and database secrets', () => {
