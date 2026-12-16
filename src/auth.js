@@ -12,23 +12,30 @@ async function authenticate(req, res, next) {
     if (apiKey) {
       const result = await pool.query('SELECT k.user_id, u.email, u.role, k.scopes FROM api_keys k JOIN users u ON u.id=k.user_id WHERE k.key_hash=$1 AND k.revoked_at IS NULL', [hash(apiKey)]);
       if (!result.rowCount) return res.status(401).json({ error: 'Invalid API key' });
-      req.user = { id: result.rows[0].user_id, email: result.rows[0].email, role: result.rows[0].role, scopes: result.rows[0].scopes };
+      req.user = { id: result.rows[0].user_id, email: result.rows[0].email, role: result.rows[0].role, scopes: result.rows[0].scopes, authType: 'api_key' };
       return next();
     }
-    const token = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+    const token = (req.get('authorization') || '').replace(/^Bearer\\s+/i, '');
     if (!token) return res.status(401).json({ error: 'Authentication required' });
     req.user = jwt.verify(token, process.env.JWT_SECRET);
+    req.user.authType = 'jwt';
     next();
   } catch { res.status(401).json({ error: 'Invalid or expired credentials' }); }
 }
 
+const requireScope = scope => (req, res, next) => {
+  if (req.user?.authType === 'api_key' && !req.user.scopes?.includes(scope)) {
+    return res.status(403).json({ error: `API key is missing the ${scope} scope` });
+  }
+  next();
+};
+
 const allow = (...roles) => (req, res, next) => {
   if (!req.user || !roles.includes(req.user.role)) return res.status(403).json({ error: 'Insufficient permissions' });
-  // API keys are additionally constrained by their explicitly granted scopes.
-  if (req.user.scopes && roles.some(role => role === 'admin' || role === 'operator') && !req.user.scopes.includes('write')) {
+  if (req.user.authType === 'api_key' && roles.some(role => role === 'admin' || role === 'operator') && !req.user.scopes?.includes('write')) {
     return res.status(403).json({ error: 'API key is missing the write scope' });
   }
   next();
 };
 
-module.exports = { hash, signToken, authenticate, allow, bcrypt };
+module.exports = { hash, signToken, authenticate, allow, requireScope, bcrypt };
