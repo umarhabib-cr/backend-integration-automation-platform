@@ -50,8 +50,12 @@ router.post('/integrations', authenticate, allow('admin','operator'), async (req
 
 async function enqueue(integration, body, eventId, res) {
   const executionId = id();
+  const inserted = await pool.query(
+    'INSERT INTO executions(id,integration_id,event_id,status) VALUES($1,$2,$3,$4) ON CONFLICT (integration_id,event_id) WHERE event_id IS NOT NULL DO NOTHING RETURNING id',
+    [executionId, integration.id, eventId, 'queued']
+  );
+  if (!inserted.rowCount) return res.status(409).json({ error: 'Duplicate event', eventId });
   await Payload.create({ integrationId: integration.id, eventId, kind: integration.kind, body });
-  await pool.query('INSERT INTO executions(id,integration_id,event_id,status) VALUES($1,$2,$3,$4)', [executionId, integration.id, eventId, 'queued']);
   await automationQueue.add('execute', { executionId, integrationId: integration.id, kind: integration.kind, payload: body }, { attempts: 4, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: 500, removeOnFail: 1000 });
   res.status(202).json({ executionId, status: 'queued' });
 }
