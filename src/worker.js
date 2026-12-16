@@ -36,6 +36,29 @@ async function dispatchOutbox() {
   } finally { client.release(); }
 }
 
+async function reconcileExecutions() {
+  const result = await pool.query(`SELECT e.id,e.integration_id,i.kind,i.config_encrypted,e.payload
+    FROM executions e JOIN integrations i ON i.id=e.integration_id
+    WHERE e.status IN ('queued','retrying')
+      OR (e.status='running' AND e.updated_at < NOW() - INTERVAL '5 minutes')
+    ORDER BY e.created_at LIMIT 25`);
+  for (const row of result.rows) {
+    await automationQueue.add('execute', {
+      executionId: row.id,
+      integrationId: row.integration_id,
+      kind: row.kind,
+      payload: row.payload || {},
+      configEncrypted: row.config_encrypted || null
+    }, {
+      jobId: row.id,
+      attempts: 4,
+      backoff: { type: 'exponential', delay: 2000 },
+      removeOnComplete: 500,
+      removeOnFail: 1000
+    });
+  }
+}
+
 let worker;
 let dispatcher;
 let dispatching = false;
@@ -69,13 +92,16 @@ async function start() {
   worker.on('failed', (job, err) => console.error('Execution failed:', job?.id, err.message));
 
   await dispatchOutbox();
+  await reconcileExecutions();
   dispatcher = setInterval(async () => {
     if (dispatching || shuttingDown) return;
     dispatching = true;
-    try { await dispatchOutbox(); }
-    catch (error) { console.error('Outbox dispatch failed:', error.message); }
+    try {
+      await dispatchOutbox();
+      await reconcileExecutions();
+    } catch (error) { console.error('Queue reconciliation failed:', error.message); }
     finally { dispatching = false; }
-  }, 1000);
+  }, 30000);
   console.log('Automation worker started');
 }
 
