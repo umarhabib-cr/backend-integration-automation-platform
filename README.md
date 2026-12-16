@@ -58,6 +58,7 @@ The API creates an initial administrator on startup using `BOOTSTRAP_ADMIN_EMAIL
 | GET | `/api/audit-logs` | Recent administrative audit events |
 | GET | `/api/integrations` | List integrations |
 | POST | `/api/integrations` | Register integration |
+| PATCH | `/api/integrations/:id` | Enable or disable an integration |
 | POST | `/api/webhooks/:integrationId` | Receive webhook |
 | POST | `/api/automations/:integrationId/run` | Queue automation |
 | GET | `/api/executions` | Execution history |
@@ -66,7 +67,7 @@ The API creates an initial administrator on startup using `BOOTSTRAP_ADMIN_EMAIL
 ## Durable webhook and job flow
 
 1. Webhooks are validated against an integration secret when configured.
-2. PostgreSQL stores the execution and its payload together with an outbox record in one transaction. Duplicate event IDs are rejected.
+2. PostgreSQL stores the execution and its payload together with an outbox record in one transaction. Duplicate event IDs are rejected. MongoDB receives a secondary payload snapshot after commit; PostgreSQL remains the source of truth.
 3. A worker dispatches pending outbox records to BullMQ. A stable job ID prevents duplicate queue entries if a dispatcher crashes between queue publication and marking the outbox row.
 4. The worker calls the authenticated FastAPI service and persists success, retry and failure state.
 5. Execution detail endpoints read the durable payload from PostgreSQL.
