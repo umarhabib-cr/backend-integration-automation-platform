@@ -114,16 +114,17 @@ This outbox pattern prevents accepted webhook events from being lost merely beca
 - API keys are stored as one-way hashes, can be listed/revoked by an admin, and are checked against explicit read/write scopes.
 - Authentication and webhook rate limits use Redis, so limits are shared across API replicas.
 - Role checks and explicit API key scopes protect read and write operations.
-- Helmet, allowlisted CORS, request size limits and dependency-aware readiness checks are enabled.
+- Helmet, allowlisted CORS, 1 MiB API and automation request limits, Redis-backed rate limits (applied before JSON parsing), and dependency-aware readiness checks are enabled.
 - API, worker, and automation containers run as non-root users with unnecessary Linux capabilities dropped. Docker build contexts exclude `.env` files and generated backups.
 - PostgreSQL, MongoDB, and Redis require credentials from `.env`; use long random hexadecimal passwords so connection strings do not need URL escaping.
-- The automation service rejects request bodies larger than 1 MiB, and worker-to-service calls have a 15-second timeout and stream responses with a 1 MiB cap before JSON parsing. The automation service is exposed only inside the Compose network. Outbound webhook targets must use HTTPS and an exact hostname in `OUTBOUND_ALLOWED_HOSTS`; redirects and IP-literal targets are rejected. The service resolves the allowlisted host, rejects any non-public result, then pins the HTTP connector to the vetted IP set while retaining TLS hostname verification. Response excerpts are capped at 500 characters.
+- The API and automation service reject request bodies larger than 1 MiB. Worker-to-service calls have a 15-second timeout and stream responses with a 1 MiB cap before JSON parsing. The automation service is exposed only inside the Compose network. Outbound webhook targets must use HTTPS and an exact hostname in `OUTBOUND_ALLOWED_HOSTS`; redirects and IP-literal targets are rejected. The service resolves the allowlisted host, rejects any non-public result, then pins the HTTP connector to the vetted IP set while retaining TLS hostname verification. Response excerpts are capped at 500 characters.
 - Integration signing secrets are encrypted in PostgreSQL with AES-256-GCM. Set `CONFIG_ENCRYPTION_KEY` to a unique 32-byte hexadecimal key (`openssl rand -hex 32`) and keep it backed up separately; losing it makes stored integration secrets unrecoverable.
-- In `NODE_ENV=production`, startup rejects placeholder/short JWT, service-token and database secrets, requires a strong bootstrap admin password, and requires an explicit CORS allowlist.
+- In `NODE_ENV=production`, startup rejects placeholder/short or reused JWT, service-token, database and encryption secrets, requires a strong bootstrap admin password, and requires exact HTTPS CORS origins (wildcards, paths and plain HTTP origins are rejected).
 - Never commit production secrets. Rotate all example credentials before deployment.
 - Configure TLS at a reverse proxy/load balancer for public deployments.
 - Back up PostgreSQL and MongoDB separately and test restores.
-- For multi-replica deployments, use a shared rate limiter, centralized structured logging, metrics, and external secret management.
+- If the API is behind a reverse proxy, set `TRUST_PROXY_HOPS` to the exact number of trusted proxy hops; do not enable broad proxy trust. Rate limits are shared through Redis across API replicas.
+- For multi-replica deployments, use centralized structured logging, metrics, and external secret management.
 
 ## Backups and restore
 
