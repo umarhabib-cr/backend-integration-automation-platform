@@ -36,6 +36,8 @@ function requireObjectBody(req, res, next) {
   next();
 }
 
+const asyncHandler = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+
 router.post('/auth/register', async (req, res, next) => {
   try {
     const input = registerSchema.parse(req.body);
@@ -55,10 +57,10 @@ router.post('/auth/login', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/users', authenticate, allow('admin'), requireScope('read'), async (req, res) => {
+router.get('/users', authenticate, allow('admin'), requireScope('read'), asyncHandler(async (req, res) => {
   const result = await pool.query('SELECT id,email,role,created_at FROM users ORDER BY created_at DESC LIMIT 200');
   res.json({ users: result.rows });
-});
+}));
 
 router.patch('/users/:id/role', authenticate, allow('admin'), requireScope('write'), async (req, res, next) => {
   try {
@@ -91,27 +93,27 @@ router.post('/keys', authenticate, allow('admin'), requireScope('write'), async 
   } catch (e) { next(e); }
 });
 
-router.get('/audit-logs', authenticate, allow('admin'), requireScope('read'), async (req, res) => {
+router.get('/audit-logs', authenticate, allow('admin'), requireScope('read'), asyncHandler(async (req, res) => {
   const result = await pool.query('SELECT id,action,resource,created_at FROM audit_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100', [req.user.sub || req.user.id]);
   res.json({ auditLogs: result.rows });
-});
+}));
 
-router.get('/keys', authenticate, allow('admin'), requireScope('read'), async (req, res) => {
+router.get('/keys', authenticate, allow('admin'), requireScope('read'), asyncHandler(async (req, res) => {
   const result = await pool.query('SELECT id,name,scopes,created_at,revoked_at FROM api_keys WHERE user_id=$1 ORDER BY created_at DESC', [req.user.sub || req.user.id]);
   res.json({ keys: result.rows });
-});
+}));
 
-router.delete('/keys/:id', authenticate, allow('admin'), requireScope('write'), async (req, res) => {
+router.delete('/keys/:id', authenticate, allow('admin'), requireScope('write'), asyncHandler(async (req, res) => {
   const result = await pool.query('UPDATE api_keys SET revoked_at=NOW() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL RETURNING id', [req.params.id, req.user.sub || req.user.id]);
   if (!result.rowCount) return res.status(404).json({ error: 'API key not found or already revoked' });
   await pool.query('INSERT INTO audit_logs(user_id,action,resource) VALUES($1,$2,$3)', [req.user.sub || req.user.id, 'api_key.revoked', result.rows[0].id]);
   res.status(204).end();
-});
+}));
 
-router.get('/integrations', authenticate, requireScope('read'), async (req, res) => {
+router.get('/integrations', authenticate, requireScope('read'), asyncHandler(async (req, res) => {
   const result = await pool.query('SELECT id,name,kind,enabled,created_at FROM integrations WHERE owner_id=$1 ORDER BY created_at DESC', [req.user.sub || req.user.id]);
   res.json({ integrations: result.rows });
-});
+}));
 
 router.patch('/integrations/:id', authenticate, allow('admin','operator'), requireScope('write'), async (req, res, next) => {
   try {
@@ -197,18 +199,18 @@ router.post('/automations/:integrationId/run', authenticate, allow('admin','oper
   } catch (error) { next(error); }
 });
 
-router.get('/executions', authenticate, requireScope('read'), async (req, res) => {
+router.get('/executions', authenticate, requireScope('read'), asyncHandler(async (req, res) => {
   const result = await pool.query(`SELECT e.id,e.integration_id,e.event_id,e.status,e.attempts,e.error,e.created_at,e.updated_at
     FROM executions e JOIN integrations i ON i.id=e.integration_id WHERE i.owner_id=$1 ORDER BY e.created_at DESC LIMIT 100`, [req.user.sub || req.user.id]);
   res.json({ executions: result.rows });
-});
+}));
 
-router.get('/executions/:id', authenticate, requireScope('read'), async (req, res) => {
+router.get('/executions/:id', authenticate, requireScope('read'), asyncHandler(async (req, res) => {
   const result = await pool.query(`SELECT e.* FROM executions e JOIN integrations i ON i.id=e.integration_id WHERE e.id=$1 AND i.owner_id=$2`, [req.params.id, req.user.sub || req.user.id]);
   if (!result.rowCount) return res.status(404).json({ error: 'Execution not found' });
   const execution = result.rows[0];
   const snapshot = await Payload.findOne({ integrationId: execution.integration_id, eventId: execution.event_id }).lean().catch(() => null);
   res.json({ execution, payload: execution.payload ?? snapshot?.body ?? null });
-});
+}));
 
 module.exports = router;
