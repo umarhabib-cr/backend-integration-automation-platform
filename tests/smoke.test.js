@@ -118,7 +118,7 @@ test('secret generator creates consistent strong application and database creden
       cwd: path.resolve(__dirname, '..'), encoding: 'utf8'
     });
     assert.equal(result.status, 0, result.stderr);
-    const values = Object.fromEntries(fs.readFileSync(envPath, 'utf8').trim().split(/\\r?\n/).map(line => {
+    const values = Object.fromEntries(fs.readFileSync(envPath, 'utf8').trim().split(/\r?\n/).map(line => {
       const index = line.indexOf('=');
       return [line.slice(0, index), line.slice(index + 1)];
     }));
