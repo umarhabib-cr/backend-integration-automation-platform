@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import aiohttp
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException
 from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -18,30 +18,50 @@ MAX_REQUEST_BYTES = 1024 * 1024
 
 
 app = FastAPI(title="Automation Execution Service", version="1.2.0")
+app.add_middleware(RequestSizeLimitMiddleware, max_bytes=MAX_REQUEST_BYTES)
 
 
-@app.middleware("http")
-async def enforce_request_size(request: Request, call_next):
-    content_length = request.headers.get("content-length")
-    if content_length:
+class RequestSizeLimitMiddleware:
+    def __init__(self, app, max_bytes: int):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = dict(scope.get("headers", []))
+        raw_length = headers.get(b"content-length")
+        if raw_length:
+            try:
+                if int(raw_length) > self.max_bytes:
+                    response = JSONResponse(status_code=413, content={"detail": "Request body exceeds 1 MiB"})
+                    await response(scope, receive, send)
+                    return
+            except ValueError:
+                response = JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
+                await response(scope, receive, send)
+                return
+
+        received = 0
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    raise _RequestBodyTooLarge()
+            return message
+
         try:
-            if int(content_length) > MAX_REQUEST_BYTES:
-                return JSONResponse(status_code=413, content={"detail": "Request body exceeds 1 MiB"})
-        except ValueError:
-            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
-    chunks = []
-    total = 0
-    async for chunk in request.stream():
-        total += len(chunk)
-        if total > MAX_REQUEST_BYTES:
-            return JSONResponse(status_code=413, content={"detail": "Request body exceeds 1 MiB"})
-        chunks.append(chunk)
-    body = b"".join(chunks)
-    # Replay the bounded body to FastAPI's normal request parser.
-    async def receive():
-        return {"type": "http.request", "body": body, "more_body": False}
-    request._receive = receive
-    return await call_next(request)
+            await self.app(scope, limited_receive, send)
+        except _RequestBodyTooLarge:
+            response = JSONResponse(status_code=413, content={"detail": "Request body exceeds 1 MiB"})
+            await response(scope, receive, send)
+
+
+class _RequestBodyTooLarge(Exception):
+    pass
 
 
 class ExecutionRequest(BaseModel):
