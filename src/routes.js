@@ -2,13 +2,13 @@ const express = require('express');
 const crypto = require('node:crypto');
 const { z } = require('zod');
 const { pool, Payload } = require('./db');
-const { hash, signToken, authenticate, allow, bcrypt } = require('./auth');
-const { automationQueue } = require('./queue');
+const { hash, signToken, authenticate, allow, requireScope, bcrypt } = require('./auth');
 
 const router = express.Router();
 const id = () => crypto.randomUUID();
 const registerSchema = z.object({ email: z.string().email(), password: z.string().min(10) });
 const integrationSchema = z.object({ name: z.string().min(2).max(100), kind: z.string().min(2).max(50), webhookSecret: z.string().min(12).optional() });
+const keySchema = z.object({ name: z.string().min(1).max(80).optional(), scopes: z.array(z.enum(['read','write'])).min(1).max(2).optional() });
 
 router.post('/auth/register', async (req, res, next) => {
   try {
@@ -29,13 +29,16 @@ router.post('/auth/login', async (req, res) => {
 
 router.get('/me', authenticate, (req, res) => res.json({ user: req.user }));
 
-router.post('/keys', authenticate, allow('admin'), async (req, res) => {
-  const raw = `iap_${crypto.randomBytes(32).toString('hex')}`;
-  const result = await pool.query('INSERT INTO api_keys(id,user_id,name,key_hash,scopes) VALUES($1,$2,$3,$4,$5) RETURNING id,name,scopes,created_at', [id(), req.user.sub || req.user.id, String(req.body.name || 'API key').slice(0,80), hash(raw), Array.isArray(req.body.scopes) ? req.body.scopes : ['read','write']]);
-  res.status(201).json({ key: raw, metadata: result.rows[0], warning: 'Copy this key now; it cannot be retrieved later.' });
+router.post('/keys', authenticate, allow('admin'), async (req, res, next) => {
+  try {
+    const input = keySchema.parse(req.body);
+    const raw = `iap_${crypto.randomBytes(32).toString('hex')}`;
+    const result = await pool.query('INSERT INTO api_keys(id,user_id,name,key_hash,scopes) VALUES($1,$2,$3,$4,$5) RETURNING id,name,scopes,created_at', [id(), req.user.sub || req.user.id, input.name || 'API key', hash(raw), input.scopes || ['read','write']]);
+    res.status(201).json({ key: raw, metadata: result.rows[0], warning: 'Copy this key now; it cannot be retrieved later.' });
+  } catch (e) { next(e); }
 });
 
-router.get('/integrations', authenticate, async (req, res) => {
+router.get('/integrations', authenticate, requireScope('read'), async (req, res) => {
   const result = await pool.query('SELECT id,name,kind,enabled,created_at FROM integrations WHERE owner_id=$1 ORDER BY created_at DESC', [req.user.sub || req.user.id]);
   res.json({ integrations: result.rows });
 });
@@ -49,47 +52,64 @@ router.post('/integrations', authenticate, allow('admin','operator'), async (req
 });
 
 async function enqueue(integration, body, eventId, res) {
+  const client = await pool.connect();
   const executionId = id();
-  const inserted = await pool.query(
-    'INSERT INTO executions(id,integration_id,event_id,status) VALUES($1,$2,$3,$4) ON CONFLICT (integration_id,event_id) WHERE event_id IS NOT NULL DO NOTHING RETURNING id',
-    [executionId, integration.id, eventId, 'queued']
-  );
-  if (!inserted.rowCount) return res.status(409).json({ error: 'Duplicate event', eventId });
-  await Payload.create({ integrationId: integration.id, eventId, kind: integration.kind, body });
-  await automationQueue.add('execute', { executionId, integrationId: integration.id, kind: integration.kind, payload: body }, { attempts: 4, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: 500, removeOnFail: 1000 });
-  res.status(202).json({ executionId, status: 'queued' });
+  try {
+    await client.query('BEGIN');
+    const inserted = await client.query(
+      'INSERT INTO executions(id,integration_id,event_id,status,payload) VALUES($1,$2,$3,$4,$5) ON CONFLICT (integration_id,event_id) WHERE event_id IS NOT NULL DO NOTHING RETURNING id',
+      [executionId, integration.id, eventId, 'queued', JSON.stringify(body)]
+    );
+    if (!inserted.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Duplicate event', eventId });
+    }
+    await client.query('INSERT INTO execution_outbox(execution_id) VALUES($1)', [executionId]);
+    await client.query('COMMIT');
+    return res.status(202).json({ executionId, status: 'queued' });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
-router.post('/webhooks/:integrationId', async (req, res) => {
-  const result = await pool.query('SELECT * FROM integrations WHERE id=$1 AND enabled=TRUE', [req.params.integrationId]);
-  if (!result.rowCount) return res.status(404).json({ error: 'Integration not found' });
-  const integration = result.rows[0];
-  if (integration.webhook_secret_hash) {
-    const supplied = req.get('x-webhook-secret') || '';
-    const a = Buffer.from(hash(supplied));
-    const b = Buffer.from(integration.webhook_secret_hash);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Invalid webhook secret' });
-  }
-  return enqueue(integration, req.body, req.get('x-event-id') || id(), res);
+router.post('/webhooks/:integrationId', async (req, res, next) => {
+  try {
+    const result = await pool.query('SELECT * FROM integrations WHERE id=$1 AND enabled=TRUE', [req.params.integrationId]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Integration not found' });
+    const integration = result.rows[0];
+    if (integration.webhook_secret_hash) {
+      const supplied = req.get('x-webhook-secret') || '';
+      const a = Buffer.from(hash(supplied));
+      const b = Buffer.from(integration.webhook_secret_hash);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Invalid webhook secret' });
+    }
+    return await enqueue(integration, req.body, req.get('x-event-id') || id(), res);
+  } catch (error) { next(error); }
 });
 
-router.post('/automations/:integrationId/run', authenticate, allow('admin','operator'), async (req, res) => {
-  const result = await pool.query('SELECT * FROM integrations WHERE id=$1 AND owner_id=$2 AND enabled=TRUE', [req.params.integrationId, req.user.sub || req.user.id]);
-  if (!result.rowCount) return res.status(404).json({ error: 'Integration not found' });
-  return enqueue(result.rows[0], req.body, id(), res);
+router.post('/automations/:integrationId/run', authenticate, allow('admin','operator'), async (req, res, next) => {
+  try {
+    const result = await pool.query('SELECT * FROM integrations WHERE id=$1 AND owner_id=$2 AND enabled=TRUE', [req.params.integrationId, req.user.sub || req.user.id]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Integration not found' });
+    return await enqueue(result.rows[0], req.body, id(), res);
+  } catch (error) { next(error); }
 });
 
-router.get('/executions', authenticate, async (req, res) => {
+router.get('/executions', authenticate, requireScope('read'), async (req, res) => {
   const result = await pool.query(`SELECT e.id,e.integration_id,e.event_id,e.status,e.attempts,e.error,e.created_at,e.updated_at
     FROM executions e JOIN integrations i ON i.id=e.integration_id WHERE i.owner_id=$1 ORDER BY e.created_at DESC LIMIT 100`, [req.user.sub || req.user.id]);
   res.json({ executions: result.rows });
 });
 
-router.get('/executions/:id', authenticate, async (req, res) => {
+router.get('/executions/:id', authenticate, requireScope('read'), async (req, res) => {
   const result = await pool.query(`SELECT e.* FROM executions e JOIN integrations i ON i.id=e.integration_id WHERE e.id=$1 AND i.owner_id=$2`, [req.params.id, req.user.sub || req.user.id]);
   if (!result.rowCount) return res.status(404).json({ error: 'Execution not found' });
-  const payload = await Payload.findOne({ integrationId: result.rows[0].integration_id, eventId: result.rows[0].event_id }).lean();
-  res.json({ execution: result.rows[0], payload: payload?.body ?? null });
+  const execution = result.rows[0];
+  const snapshot = await Payload.findOne({ integrationId: execution.integration_id, eventId: execution.event_id }).lean().catch(() => null);
+  res.json({ execution, payload: execution.payload ?? snapshot?.body ?? null });
 });
 
 module.exports = router;
