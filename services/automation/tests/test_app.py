@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import hmac
 import json
@@ -50,24 +51,11 @@ def test_webhook_forward_sends_signed_idempotent_request(monkeypatch, public_dns
     monkeypatch.setenv("OUTBOUND_ALLOWED_HOSTS", "hooks.example.com")
     calls = {}
 
-    class FakeResponse:
-        status_code = 202
-        text = "accepted"
-        def raise_for_status(self):
-            return None
+    async def fake_post(target, host, addresses, body, headers):
+        calls.update(target=target, host=host, addresses=addresses, body=body, headers=headers)
+        return 202, "accepted"
 
-    class FakeClient:
-        def __init__(self, **kwargs):
-            calls["client_options"] = kwargs
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *args):
-            return None
-        async def post(self, url, content, headers):
-            calls.update(url=url, content=content, headers=headers)
-            return FakeResponse()
-
-    monkeypatch.setattr(automation.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(automation, "_post_pinned", fake_post)
     payload = {"order": 123, "status": "paid"}
     response = client.post("/execute", headers={"x-service-token": TOKEN}, json={
         "execution_id": "execution-123", "integration_id": "integration-456",
@@ -75,13 +63,25 @@ def test_webhook_forward_sends_signed_idempotent_request(monkeypatch, public_dns
         "config": {"targetUrl": "https://hooks.example.com/events", "signingSecret": "a-very-long-test-signing-secret"},
     })
     assert response.status_code == 200
-    assert calls["url"] == "https://hooks.example.com/events"
+    assert calls["target"] == "https://hooks.example.com/events"
+    assert calls["host"] == "hooks.example.com"
+    assert calls["addresses"] == ["93.184.216.34"]
     assert calls["headers"]["idempotency-key"] == "execution-123"
     expected = hmac.new(b"a-very-long-test-signing-secret",
         json.dumps(payload, separators=(",", ":"), sort_keys=True).encode(), hashlib.sha256).hexdigest()
     assert calls["headers"]["x-platform-signature"] == f"sha256={expected}"
-    assert calls["client_options"]["follow_redirects"] is False
-    assert calls["client_options"]["trust_env"] is False
+
+
+def test_pinned_resolver_returns_only_prevalidated_addresses():
+    resolver = automation._PinnedResolver("hooks.example.com", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"])
+    records = asyncio.run(resolver.resolve("hooks.example.com", 443, family=__import__("socket").AF_UNSPEC))
+    assert {record["host"] for record in records} == {
+        "93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"
+    }
+    with pytest.raises(OSError):
+        asyncio.run(resolver.resolve("attacker.example", 443))
+    with pytest.raises(OSError):
+        asyncio.run(resolver.resolve("hooks.example.com", 8443))
 
 
 @pytest.mark.parametrize("target", [
