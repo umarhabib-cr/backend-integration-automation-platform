@@ -81,7 +81,8 @@ async function start() {
       const response = await fetch(`${process.env.AUTOMATION_SERVICE_URL}/execute`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-service-token': process.env.AUTOMATION_SERVICE_TOKEN },
-        body: JSON.stringify({ execution_id: executionId, integration_id: integrationId, kind, payload, config: configEncrypted ? decryptJson(configEncrypted) : null })
+        body: JSON.stringify({ execution_id: executionId, integration_id: integrationId, kind, payload, config: configEncrypted ? decryptJson(configEncrypted) : null }),
+        signal: AbortSignal.timeout(15000)
       });
       if (!response.ok) throw new Error(`Automation service returned HTTP ${response.status}`);
       const result = await response.json();
