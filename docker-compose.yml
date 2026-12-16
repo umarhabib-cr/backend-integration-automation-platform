@@ -33,7 +33,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: platform
-      POSTGRES_PASSWORD: platform_dev_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: integration_platform
     volumes: [postgres_data:/var/lib/postgresql/data]
     healthcheck:
