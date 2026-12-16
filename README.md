@@ -96,7 +96,7 @@ curl -X POST http://localhost:3000/api/integrations \
   }'
 ```
 
-The returned integration ID is the webhook URL suffix. Incoming events require the configured `X-Webhook-Secret` and should include a stable `X-Event-ID`. Outbound deliveries include an `Idempotency-Key`, `X-Platform-Event-ID`, and `X-Platform-Signature: sha256=...` HMAC over canonical JSON (UTF-8, sorted keys, compact separators). The receiver should verify the signature and deduplicate by idempotency key.
+The returned integration ID is the webhook URL suffix. Incoming events require the configured `X-Webhook-Secret` and should include a stable `X-Event-ID`. Outbound deliveries include an `Idempotency-Key`, `X-Platform-Event-ID`, and `X-Platform-Signature: sha256=...` HMAC over canonical JSON (UTF-8, sorted keys, compact separators). The receiver should verify the signature and deduplicate by idempotency key. Delivery is at-least-once: the platform retries failures, and a worker crash after the receiver accepts a request but before the platform records success can cause a repeat. Exactly-once side effects require the receiver to persist and honor the idempotency key.
 
 ## Durable webhook and job flow
 
@@ -117,7 +117,7 @@ This outbox pattern prevents accepted webhook events from being lost merely beca
 - Helmet, allowlisted CORS, request size limits and dependency-aware readiness checks are enabled.
 - API, worker, and automation containers run as non-root users with unnecessary Linux capabilities dropped. Docker build contexts exclude `.env` files and generated backups.
 - PostgreSQL, MongoDB, and Redis require credentials from `.env`; use long random hexadecimal passwords so connection strings do not need URL escaping.
-- The automation service is exposed only inside the Compose network. Outbound webhook targets must use HTTPS and an exact hostname in `OUTBOUND_ALLOWED_HOSTS`; redirects and IP-literal targets are rejected.
+- The automation service is exposed only inside the Compose network. Outbound webhook targets must use HTTPS and an exact hostname in `OUTBOUND_ALLOWED_HOSTS`; redirects and IP-literal targets are rejected. The service resolves the allowlisted host, rejects any non-public result, then pins the HTTP connector to the vetted IP set while retaining TLS hostname verification. Response excerpts are capped at 500 characters.
 - Integration signing secrets are encrypted in PostgreSQL with AES-256-GCM. Set `CONFIG_ENCRYPTION_KEY` to a unique 32-byte hexadecimal key (`openssl rand -hex 32`) and keep it backed up separately; losing it makes stored integration secrets unrecoverable.
 - In `NODE_ENV=production`, startup rejects placeholder/short JWT, service-token and database secrets, requires a strong bootstrap admin password, and requires an explicit CORS allowlist.
 - Never commit production secrets. Rotate all example credentials before deployment.
