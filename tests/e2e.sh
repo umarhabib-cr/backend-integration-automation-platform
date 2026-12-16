@@ -10,6 +10,22 @@ login_response=$(curl -fsS -H 'content-type: application/json' -d "$login_payloa
 token=$(jq -r '.token // empty' <<<"$login_response")
 test -n "$token"
 
+key_payload=$(jq -n '{name:"CI read-only key",scopes:["read"]}')
+key_response=$(curl -fsS -H "authorization: Bearer $token" -H 'content-type: application/json' -d "$key_payload" "$BASE_URL/api/keys")
+api_key=$(jq -r '.key // empty' <<<"$key_response")
+key_id=$(jq -r '.metadata.id // empty' <<<"$key_response")
+test -n "$api_key"
+test -n "$key_id"
+
+read_status=$(curl -sS -o /dev/null -w '%{http_code}' -H "x-api-key: $api_key" "$BASE_URL/api/integrations")
+test "$read_status" = "200"
+write_status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/integrations" -H "x-api-key: $api_key" -H 'content-type: application/json' -d '{"name":"Forbidden write","kind":"generic"}')
+test "$write_status" = "403"
+revoke_status=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE "$BASE_URL/api/keys/$key_id" -H "authorization: Bearer $token")
+test "$revoke_status" = "204"
+revoked_status=$(curl -sS -o /dev/null -w '%{http_code}' -H "x-api-key: $api_key" "$BASE_URL/api/integrations")
+test "$revoked_status" = "401"
+
 integration_payload=$(jq -n '{name:"CI webhook integration",kind:"generic",webhookSecret:"ci-webhook-secret-123"}')
 integration_response=$(curl -fsS -H "authorization: Bearer $token" -H 'content-type: application/json' -d "$integration_payload" "$BASE_URL/api/integrations")
 integration_id=$(jq -r '.integration.id // empty' <<<"$integration_response")
