@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+backup_dir="${1:-}"
+if [[ -z "$backup_dir" || ! -f "$backup_dir/postgres.dump" || ! -f "$backup_dir/mongo.archive.gz" || ! -f "$backup_dir/SHA256SUMS" ]]; then
+  echo "Usage: bash scripts/restore.sh <backup-directory>" >&2
+  exit 1
+fi
+
+(
+  cd "$backup_dir"
+  sha256sum --check SHA256SUMS
+)
+
+read -r -p "This replaces the current platform databases. Type RESTORE to continue: " confirmation
+if [[ "$confirmation" != "RESTORE" ]]; then
+  echo "Restore cancelled."
+  exit 1
+fi
+
+docker compose up -d postgres mongo
+docker compose stop api worker
+restart_services() {
+  docker compose start api worker >/dev/null 2>&1 || true
+}
+trap restart_services EXIT
+
+echo "Restoring PostgreSQL..."
+docker compose exec -T postgres pg_restore --clean --if-exists --no-owner --exit-on-error -U platform -d integration_platform < "$backup_dir/postgres.dump"
+
+echo "Restoring MongoDB snapshots..."
+docker compose exec -T mongo mongorestore --drop --gzip --archive < "$backup_dir/mongo.archive.gz"
+
+echo "Database restore completed. API and worker will be restarted."
