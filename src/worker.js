@@ -85,7 +85,10 @@ async function start() {
         body: JSON.stringify({ execution_id: executionId, integration_id: integrationId, kind, payload, config: configEncrypted ? decryptJson(configEncrypted) : null }),
         signal: AbortSignal.timeout(15000)
       });
-      if (!response.ok) throw new Error(`Automation service returned HTTP ${response.status}`);
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        throw new Error(`Automation service returned HTTP ${response.status}`);
+      }
       const result = await readJsonLimited(response);
       await pool.query("UPDATE executions SET status='succeeded',result=$2,error=NULL,updated_at=NOW() WHERE id=$1", [executionId, JSON.stringify(result)]);
       return result;
