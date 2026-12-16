@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { requireScope, allow, authenticate, signToken } = require('../src/auth');
 const { encryptJson, decryptJson } = require('../src/secrets');
+const { pool } = require('../src/db');
 
 function invoke(middleware, user) {
   const req = { user };
@@ -75,17 +76,57 @@ test('JWT tokens are signed with HS256 and reject other algorithms', async () =>
   assert.equal(nextCalled, false);
 });
 
-test('Bearer JWT authentication strips the authorization scheme', async () => {
+test('Bearer JWT authentication strips the authorization scheme and loads the current user', async () => {
   process.env.JWT_SECRET = 'test-only-secret-that-is-long-enough';
-  const token = signToken({ id: '00000000-0000-4000-8000-000000000001', role: 'operator', email: 'test@example.com' });
+  const user = { id: '00000000-0000-4000-8000-000000000001', role: 'operator', email: 'test@example.com' };
+  const token = signToken(user);
   const req = { get: name => name === 'authorization' ? 'Bearer ' + token : undefined };
   let statusCode = 200;
   let nextCalled = false;
   const res = { status(code) { statusCode = code; return this; }, json() { return this; } };
-  await authenticate(req, res, () => { nextCalled = true; });
+  const originalQuery = pool.query;
+  pool.query = async () => ({ rowCount: 1, rows: [user] });
+  try {
+    await authenticate(req, res, () => { nextCalled = true; });
+  } finally {
+    pool.query = originalQuery;
+  }
   assert.equal(statusCode, 200);
   assert.equal(nextCalled, true);
   assert.equal(req.user.role, 'operator');
+});
+
+test('JWT role changes take effect immediately instead of trusting stale token claims', async () => {
+  process.env.JWT_SECRET = 'test-only-secret-that-is-long-enough';
+  const id = '00000000-0000-4000-8000-000000000002';
+  const token = signToken({ id, role: 'admin', email: 'demoted@example.com' });
+  const req = { get: name => name === 'authorization' ? 'Bearer ' + token : undefined };
+  const res = { status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; return this; } };
+  const originalQuery = pool.query;
+  pool.query = async () => ({ rowCount: 1, rows: [{ id, role: 'viewer', email: 'demoted@example.com' }] });
+  try {
+    await authenticate(req, res, () => {});
+  } finally {
+    pool.query = originalQuery;
+  }
+  assert.equal(req.user.role, 'viewer');
+  const authorization = invoke(allow('admin'), req.user);
+  assert.equal(authorization.statusCode, 403);
+});
+
+test('JWT authentication rejects deleted users', async () => {
+  process.env.JWT_SECRET = 'test-only-secret-that-is-long-enough';
+  const token = signToken({ id: '00000000-0000-4000-8000-000000000003', role: 'admin', email: 'deleted@example.com' });
+  const req = { get: name => name === 'authorization' ? 'Bearer ' + token : undefined };
+  const res = { status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; return this; } };
+  const originalQuery = pool.query;
+  pool.query = async () => ({ rowCount: 0, rows: [] });
+  try {
+    await authenticate(req, res, () => assert.fail('deleted user must not authenticate'));
+  } finally {
+    pool.query = originalQuery;
+  }
+  assert.equal(res.statusCode, 401);
 });
 
 test('production startup rejects weak placeholder secrets before connecting to services', () => {
