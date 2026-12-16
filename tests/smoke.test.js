@@ -31,8 +31,24 @@ test('read scope accepts API keys with read access', () => {
   assert.equal(result.nextCalled, true);
 });
 
-test('write operations reject API keys without write access', () => {
+test('role authorization is independent from API key scope authorization', () => {
   const result = invoke(allow('admin', 'operator'), { authType: 'api_key', role: 'operator', scopes: ['read'] });
+  assert.equal(result.nextCalled, true);
+});
+
+test('write operations reject API keys without write access', () => {
+  const result = invoke(requireScope('write'), { authType: 'api_key', role: 'operator', scopes: ['read'] });
+  assert.equal(result.statusCode, 403);
+  assert.equal(result.nextCalled, false);
+});
+
+test('admin read operations accept read-only API keys', () => {
+  const result = invoke(requireScope('read'), { authType: 'api_key', role: 'admin', scopes: ['read'] });
+  assert.equal(result.nextCalled, true);
+});
+
+test('admin read operations reject write-only API keys', () => {
+  const result = invoke(requireScope('read'), { authType: 'api_key', role: 'admin', scopes: ['write'] });
   assert.equal(result.statusCode, 403);
   assert.equal(result.nextCalled, false);
 });
