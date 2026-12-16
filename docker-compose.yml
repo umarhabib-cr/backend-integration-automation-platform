@@ -16,6 +16,7 @@ services:
       retries: 20
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
+    stop_grace_period: 30s
     restart: unless-stopped
 
   worker:
@@ -30,6 +31,7 @@ services:
       api: { condition: service_healthy }
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
+    stop_grace_period: 30s
     restart: unless-stopped
 
   automation:
