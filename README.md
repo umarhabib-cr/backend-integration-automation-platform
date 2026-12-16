@@ -25,6 +25,16 @@ docker compose up --build -d
 docker compose ps
 ```
 
+On Windows PowerShell, use:
+
+```powershell
+Copy-Item .env.example .env
+node -e "const fs=require('fs'),c=require('crypto'),p='.env';const s=fs.readFileSync(p,'utf8').replace(/^CONFIG_ENCRYPTION_KEY=.*/m,'CONFIG_ENCRYPTION_KEY='+c.randomBytes(32).toString('hex'));fs.writeFileSync(p,s)"
+# Edit .env and replace the remaining example passwords and secrets.
+docker compose up --build -d
+docker compose ps
+```
+
 Services:
 - API: http://localhost:3000
 - Automation service: http://localhost:8000 (internal to the Compose network)
