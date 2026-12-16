@@ -66,6 +66,7 @@ test('JWT tokens are signed with HS256 and reject other algorithms', async () =>
   const user = { id: '00000000-0000-4000-8000-000000000001', role: 'operator', email: 'test@example.com' };
   const valid = signToken(user);
   assert.equal(jwt.decode(valid, { complete: true }).header.alg, 'HS256');
+  assert.equal(jwt.decode(valid).role, undefined);
   const invalid = jwt.sign({ sub: user.id, role: user.role, email: user.email }, process.env.JWT_SECRET, { algorithm: 'HS384' });
   const req = { get: name => name === 'authorization' ? 'Bearer ' + invalid : undefined };
   let statusCode = 200;
