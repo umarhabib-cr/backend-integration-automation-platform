@@ -6,7 +6,8 @@ const { hash, signToken, authenticate, allow, requireScope, bcrypt } = require('
 
 const router = express.Router();
 const id = () => crypto.randomUUID();
-const registerSchema = z.object({ email: z.string().email(), password: z.string().min(10) });
+const registerSchema = z.object({ email: z.string().email(), password: z.string().min(10).max(128) });
+const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1).max(128) });
 const integrationSchema = z.object({ name: z.string().min(2).max(100), kind: z.string().min(2).max(50), webhookSecret: z.string().min(12).optional() });
 const keySchema = z.object({ name: z.string().min(1).max(80).optional(), scopes: z.array(z.enum(['read','write'])).min(1).max(2).optional() });
 
@@ -19,12 +20,14 @@ router.post('/auth/register', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/auth/login', async (req, res) => {
-  const email = String(req.body.email || '').toLowerCase();
-  const result = await pool.query('SELECT * FROM users WHERE email=$1', [email]);
-  if (!result.rowCount || !(await bcrypt.compare(String(req.body.password || ''), result.rows[0].password_hash))) return res.status(401).json({ error: 'Invalid email or password' });
-  const user = result.rows[0];
-  res.json({ token: signToken(user), user: { id: user.id, email: user.email, role: user.role } });
+router.post('/auth/login', async (req, res, next) => {
+  try {
+    const input = loginSchema.parse(req.body);
+    const result = await pool.query('SELECT * FROM users WHERE email=$1', [input.email.toLowerCase()]);
+    if (!result.rowCount || !(await bcrypt.compare(input.password, result.rows[0].password_hash))) return res.status(401).json({ error: 'Invalid email or password' });
+    const user = result.rows[0];
+    res.json({ token: signToken(user), user: { id: user.id, email: user.email, role: user.role } });
+  } catch (e) { next(e); }
 });
 
 router.get('/me', authenticate, requireScope('read'), (req, res) => res.json({ user: req.user }));
@@ -34,8 +37,14 @@ router.post('/keys', authenticate, allow('admin'), async (req, res, next) => {
     const input = keySchema.parse(req.body);
     const raw = `iap_${crypto.randomBytes(32).toString('hex')}`;
     const result = await pool.query('INSERT INTO api_keys(id,user_id,name,key_hash,scopes) VALUES($1,$2,$3,$4,$5) RETURNING id,name,scopes,created_at', [id(), req.user.sub || req.user.id, input.name || 'API key', hash(raw), input.scopes || ['read','write']]);
+    await pool.query('INSERT INTO audit_logs(user_id,action,resource) VALUES($1,$2,$3)', [req.user.sub || req.user.id, 'api_key.created', result.rows[0].id]);
     res.status(201).json({ key: raw, metadata: result.rows[0], warning: 'Copy this key now; it cannot be retrieved later.' });
   } catch (e) { next(e); }
+});
+
+router.get('/audit-logs', authenticate, allow('admin'), async (req, res) => {
+  const result = await pool.query('SELECT id,action,resource,created_at FROM audit_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100', [req.user.sub || req.user.id]);
+  res.json({ auditLogs: result.rows });
 });
 
 router.get('/keys', authenticate, allow('admin'), async (req, res) => {
@@ -46,6 +55,7 @@ router.get('/keys', authenticate, allow('admin'), async (req, res) => {
 router.delete('/keys/:id', authenticate, allow('admin'), async (req, res) => {
   const result = await pool.query('UPDATE api_keys SET revoked_at=NOW() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL RETURNING id', [req.params.id, req.user.sub || req.user.id]);
   if (!result.rowCount) return res.status(404).json({ error: 'API key not found or already revoked' });
+  await pool.query('INSERT INTO audit_logs(user_id,action,resource) VALUES($1,$2,$3)', [req.user.sub || req.user.id, 'api_key.revoked', result.rows[0].id]);
   res.status(204).end();
 });
 
@@ -58,6 +68,7 @@ router.post('/integrations', authenticate, allow('admin','operator'), async (req
   try {
     const input = integrationSchema.parse(req.body);
     const result = await pool.query('INSERT INTO integrations(id,owner_id,name,kind,webhook_secret_hash) VALUES($1,$2,$3,$4,$5) RETURNING id,name,kind,enabled,created_at', [id(), req.user.sub || req.user.id, input.name, input.kind, input.webhookSecret ? hash(input.webhookSecret) : null]);
+    await pool.query('INSERT INTO audit_logs(user_id,action,resource) VALUES($1,$2,$3)', [req.user.sub || req.user.id, 'integration.created', result.rows[0].id]);
     res.status(201).json({ integration: result.rows[0] });
   } catch (e) { next(e); }
 });
