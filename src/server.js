@@ -6,6 +6,22 @@ const crypto = require('node:crypto');
 
 async function start() {
   if (!process.env.JWT_SECRET || !process.env.AUTOMATION_SERVICE_TOKEN) throw new Error('JWT_SECRET and AUTOMATION_SERVICE_TOKEN must be configured');
+  if (process.env.NODE_ENV === 'production') {
+    const secrets = [
+      ['JWT_SECRET', process.env.JWT_SECRET],
+      ['AUTOMATION_SERVICE_TOKEN', process.env.AUTOMATION_SERVICE_TOKEN],
+      ['POSTGRES_PASSWORD', process.env.POSTGRES_PASSWORD]
+    ];
+    for (const [name, value] of secrets) {
+      if (!value || value.length < 32 || /replace|change|example|placeholder/i.test(value)) {
+        throw new Error(`${name} must be a unique production secret of at least 32 characters`);
+      }
+    }
+    if (!process.env.BOOTSTRAP_ADMIN_EMAIL || !process.env.BOOTSTRAP_ADMIN_PASSWORD || process.env.BOOTSTRAP_ADMIN_PASSWORD.length < 16) {
+      throw new Error('Production bootstrap admin email and a password of at least 16 characters are required');
+    }
+    if (!process.env.CORS_ORIGIN) throw new Error('CORS_ORIGIN must be explicitly configured in production');
+  }
   await initDb();
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
