@@ -81,6 +81,7 @@ This outbox pattern prevents accepted webhook events from being lost merely beca
 - Authentication and webhook rate limits use Redis, so limits are shared across API replicas.
 - Role checks and explicit API key scopes protect read and write operations.
 - Helmet, allowlisted CORS, request size limits and dependency-aware readiness checks are enabled.
+- API, worker, and automation containers run as non-root users with unnecessary Linux capabilities dropped. Docker build contexts exclude `.env` files and generated backups.
 - The automation service is exposed only inside the Compose network. Outbound webhook targets must use HTTPS and an exact hostname in `OUTBOUND_ALLOWED_HOSTS`; redirects and IP-literal targets are rejected.
 - Integration signing secrets are encrypted in PostgreSQL with AES-256-GCM. Set `CONFIG_ENCRYPTION_KEY` to a unique 32-byte hexadecimal key (`openssl rand -hex 32`) and keep it backed up separately; losing it makes stored integration secrets unrecoverable.
 - In `NODE_ENV=production`, startup rejects placeholder/short JWT, service-token and database secrets, requires a strong bootstrap admin password, and requires an explicit CORS allowlist.
