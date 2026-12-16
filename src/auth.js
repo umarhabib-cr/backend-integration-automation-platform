@@ -15,7 +15,7 @@ async function authenticate(req, res, next) {
       req.user = { id: result.rows[0].user_id, email: result.rows[0].email, role: result.rows[0].role, scopes: result.rows[0].scopes, authType: 'api_key' };
       return next();
     }
-    const token = (req.get('authorization') || '').replace(/^Bearer\\s+/i, '');
+    const token = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
     if (!token) return res.status(401).json({ error: 'Authentication required' });
     req.user = jwt.verify(token, process.env.JWT_SECRET);
     req.user.authType = 'jwt';
@@ -25,7 +25,7 @@ async function authenticate(req, res, next) {
 
 const requireScope = scope => (req, res, next) => {
   if (req.user?.authType === 'api_key' && !req.user.scopes?.includes(scope)) {
-    return res.status(403).json({ error: `API key is missing the ${scope} scope` });
+    return res.status(403).json({ error: \`API key is missing the \${scope} scope\` });
   }
   next();
 };
