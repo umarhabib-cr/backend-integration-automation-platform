@@ -93,7 +93,10 @@ for attempt in $(seq 1 45); do
   status=$(jq -r '.execution.status // empty' <<<"$execution")
   if [ "$status" = "succeeded" ]; then
     audit_logs=$(curl -fsS -H "authorization: Bearer $token" "$BASE_URL/api/audit-logs")
-    jq -e '([.auditLogs[].action] | index("api_key.created") != null and index("api_key.revoked") != null and index("integration.created") != null)' <<<"$audit_logs" >/dev/null
+    audit_actions=$(jq -r '.auditLogs[].action' <<<"$audit_logs")
+    for expected_action in api_key.created api_key.revoked integration.created integration.disabled integration.enabled user.role_changed; do
+      grep -qx "$expected_action" <<<"$audit_actions"
+    done
     echo "End-to-end webhook execution and administrative audit trail succeeded: $execution_id"
     exit 0
   fi
