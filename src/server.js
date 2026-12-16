@@ -1,0 +1,19 @@
+require('dotenv').config();
+const app = require('./app');
+const { initDb, pool } = require('./db');
+const { bcrypt } = require('./auth');
+const crypto = require('node:crypto');
+
+async function start() {
+  if (!process.env.JWT_SECRET || !process.env.AUTOMATION_SERVICE_TOKEN) throw new Error('JWT_SECRET and AUTOMATION_SERVICE_TOKEN must be configured');
+  await initDb();
+  const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
+  const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+  if (email && password) {
+    const existing = await pool.query('SELECT id FROM users WHERE email=$1', [email.toLowerCase()]);
+    if (!existing.rowCount) await pool.query('INSERT INTO users(id,email,password_hash,role) VALUES($1,$2,$3,$4)', [crypto.randomUUID(), email.toLowerCase(), await bcrypt.hash(password, 12), 'admin']);
+  }
+  const port = Number(process.env.PORT || 3000);
+  app.listen(port, () => console.log(`API listening on ${port}`));
+}
+start().catch(error => { console.error(error); process.exit(1); });
