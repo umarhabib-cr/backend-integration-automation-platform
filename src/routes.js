@@ -27,6 +27,13 @@ const integrationSchema = z.object({
 });
 const keySchema = z.object({ name: z.string().min(1).max(80).optional(), scopes: z.array(z.enum(['read','write'])).min(1).max(2).optional() });
 
+function requireObjectBody(req, res, next) {
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ error: 'Request body must be a JSON object' });
+  }
+  next();
+}
+
 router.post('/auth/register', async (req, res, next) => {
   try {
     const input = registerSchema.parse(req.body);
@@ -165,7 +172,7 @@ async function enqueue(integration, body, eventId, res) {
   }
 }
 
-router.post('/webhooks/:integrationId', async (req, res, next) => {
+router.post('/webhooks/:integrationId', requireObjectBody, async (req, res, next) => {
   try {
     const result = await pool.query('SELECT * FROM integrations WHERE id=$1 AND enabled=TRUE', [req.params.integrationId]);
     if (!result.rowCount) return res.status(404).json({ error: 'Integration not found' });
@@ -180,7 +187,7 @@ router.post('/webhooks/:integrationId', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.post('/automations/:integrationId/run', authenticate, allow('admin','operator'), requireScope('write'), async (req, res, next) => {
+router.post('/automations/:integrationId/run', authenticate, allow('admin','operator'), requireScope('write'), requireObjectBody, async (req, res, next) => {
   try {
     const result = await pool.query('SELECT * FROM integrations WHERE id=$1 AND owner_id=$2 AND enabled=TRUE', [req.params.integrationId, req.user.sub || req.user.id]);
     if (!result.rowCount) return res.status(404).json({ error: 'Integration not found' });
