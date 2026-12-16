@@ -8,7 +8,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "worker": "node src/worker.js",
-    "lint": "node --check src/server.js && node --check src/app.js && node --check src/worker.js && node --check src/routes.js && node --check src/auth.js && node --check src/db.js && node --check src/queue.js && node --check src/secrets.js",
+    "lint": "node --check src/server.js && node --check src/app.js && node --check src/worker.js && node --check src/routes.js && node --check src/auth.js && node --check src/db.js && node --check src/queue.js && node --check src/secrets.js && node --check scripts/generate-secrets.js",
     "test": "node --test"
   },
   "engines": {
