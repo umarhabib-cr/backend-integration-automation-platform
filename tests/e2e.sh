@@ -17,7 +17,7 @@ test -n "$token"
 
 malformed_json_status=$(curl -sS -o /tmp/malformed-response.json -w '%{http_code}' -X POST "$BASE_URL/api/auth/login" -H 'content-type: application/json' --data-binary '{"email":')
 test "$malformed_json_status" = "400"
-python -c "print('{\\"padding\\":\\"' + 'a' * (1024 * 1024) + '\\"}') " > /tmp/oversized-request.json
+{ printf '{"padding":"'; head -c 1048576 /dev/zero | tr '\\0' 'a'; printf '"}'; } > /tmp/oversized-request.json
 oversized_json_status=$(curl -sS -o /tmp/oversized-response.json -w '%{http_code}' -X POST "$BASE_URL/api/auth/login" -H 'content-type: application/json' --data-binary @/tmp/oversized-request.json)
 test "$oversized_json_status" = "413"
 
