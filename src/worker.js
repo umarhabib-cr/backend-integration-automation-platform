@@ -56,12 +56,12 @@ async function reconcileExecutions() {
     const last = result.rows[result.rows.length - 1];
     cursor = [last.created_at, last.id];
 
-    for (const row of result.rows) {
+    await Promise.all(result.rows.map(async row => {
       const existingJob = await automationQueue.getJob(row.id);
       if (existingJob) {
         const state = await existingJob.getState();
         if (state === 'completed' || state === 'failed') await existingJob.remove();
-        else continue;
+        else return;
       }
       await automationQueue.add('execute', {
         executionId: row.id,
@@ -76,7 +76,7 @@ async function reconcileExecutions() {
         removeOnComplete: 500,
         removeOnFail: 1000
       });
-    }
+    }));
   }
 }
 
